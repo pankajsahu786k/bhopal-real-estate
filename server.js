@@ -1094,7 +1094,21 @@ app.get('/api/public/tenant-ledger/:id', async (req, res) => {
 });
 
 // 📱 QR CODE DISPLAY ROUTE (REAL STATUS + ONE-CLICK RESET)
+// 🔒 ADMIN SECRET KEY FOR WHATSAPP QR ACCESS
+const QR_ADMIN_KEY = process.env.QR_ADMIN_KEY || "bhopal786";
+
+// 📱 QR CODE DISPLAY ROUTE (SECURED WITH SECRET KEY)
 app.get('/qr', (req, res) => {
+    const userKey = req.query.key;
+    if (userKey !== QR_ADMIN_KEY) {
+        return res.status(403).send(`
+            <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh;font-family:Arial,sans-serif;text-align:center;">
+                <h2 style="color:#dc2626;">🔒 403 - Access Denied</h2>
+                <p>Yeh page sirf Authorized Admin ke liye locked hai.</p>
+            </div>
+        `);
+    }
+
     const qrData = getLatestQr();
     const status = getWhatsAppStatus();
 
@@ -1103,7 +1117,7 @@ app.get('/qr', (req, res) => {
             <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh;font-family:Arial,sans-serif;text-align:center;">
                 <h2 style="color:#16a34a;">✅ WhatsApp Connected & Active!</h2>
                 <p>Aapka WhatsApp server bilkul sahi kaam kar raha hai.</p>
-                <a href="/qr-reset" style="margin-top:15px;padding:10px 20px;background:#dc2626;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">🔄 Force Reset & New QR</a>
+                <a href="/qr-reset?key=${encodeURIComponent(userKey)}" onclick="return confirm('Kya aap sach me WhatsApp logout karke naya QR banana chahte hain?')" style="margin-top:15px;padding:10px 20px;background:#dc2626;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">🔄 Force Reset & New QR</a>
             </div>
         `);
     }
@@ -1115,7 +1129,7 @@ app.get('/qr', (req, res) => {
                 <p>Kripya 3 second ruk kar page refresh karein, ya neeche Reset button dabayein.</p>
                 <div style="display:flex;gap:10px;margin-top:15px;">
                     <button onclick="location.reload()" style="padding:10px 20px;font-size:15px;cursor:pointer;background:#25D366;color:#fff;border:none;border-radius:6px;font-weight:bold;">🔄 Refresh</button>
-                    <a href="/qr-reset" style="padding:10px 20px;font-size:15px;background:#1e1b4b;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">🧹 Generate Fresh QR</a>
+                    <a href="/qr-reset?key=${encodeURIComponent(userKey)}" style="padding:10px 20px;font-size:15px;background:#1e1b4b;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">🧹 Generate Fresh QR</a>
                 </div>
                 <script>setTimeout(() => location.reload(), 4000);</script>
             </div>
@@ -1124,7 +1138,7 @@ app.get('/qr', (req, res) => {
 
     res.send(`
         <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh;font-family:Arial,sans-serif;text-align:center;">
-            <h2>📱 WhatsApp Web Scanner</h2>
+            <h2>📱 WhatsApp Web Scanner (Admin Only)</h2>
             <p>WhatsApp open karein > <b>Linked Devices</b> > <b>Link a Device</b> se scan karein</p>
             <div style="padding:15px;background:#fff;border:3px solid #25D366;border-radius:12px;display:inline-block;box-shadow:0 4px 12px rgba(0,0,0,0.12);">
                 <img src="${qrData}" alt="WhatsApp QR Code" style="width:280px;height:280px;display:block;" />
@@ -1136,8 +1150,12 @@ app.get('/qr', (req, res) => {
 });
 
 app.get('/qr-reset', async (req, res) => {
+    const userKey = req.query.key;
+    if (userKey !== QR_ADMIN_KEY) {
+        return res.status(403).send("🔒 Unauthorized Reset Attempt Blocked!");
+    }
     await connectToWhatsApp(true);
-    setTimeout(() => res.redirect('/qr'), 2500);
+    setTimeout(() => res.redirect(`/qr?key=${encodeURIComponent(userKey)}`), 2500);
 });
 
 // =========================================================================
