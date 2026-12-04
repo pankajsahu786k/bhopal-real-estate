@@ -34,7 +34,8 @@ const escapeRegExp = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '
 // ==========================================
 app.use(helmet({ 
     contentSecurityPolicy: false, 
-    crossOriginResourcePolicy: false 
+    crossOriginResourcePolicy: false,
+    crossOriginOpenerPolicy: false
 }));
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -2087,18 +2088,17 @@ app.post('/api/login', async (req, res) => {
 // =========================================================================
 // 🌐 DIRECT GMAIL (GOOGLE OAUTH) LOGIN & AUTO-SIGNUP ROUTE
 // =========================================================================
-app.post('/api/google-login', async (req, res) => {
+// 🌐 GOOGLE REDIRECT CALLBACK (WORKS IN BROWSERS & ANDROID APK WEBVIEW)
+app.post('/api/google-redirect', async (req, res) => {
     try {
         const { credential } = req.body;
-        if (!credential) {
-            return res.status(400).json({ success: false, message: 'Google token missing!' });
-        }
+        if (!credential) return res.redirect('/login.html?error=Google+token+missing');
 
         const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
         const payload = await verifyRes.json();
 
         if (!verifyRes.ok || !payload.email || payload.aud !== GOOGLE_CLIENT_ID) {
-            return res.status(401).json({ success: false, message: 'Google verification fail ho gayi! Dobara try karein.' });
+            return res.redirect('/login.html?error=Google+verification+failed');
         }
 
         const emailLower = payload.email.toLowerCase().trim();
@@ -2106,7 +2106,6 @@ app.post('/api/google-login', async (req, res) => {
         const userPhoto = payload.picture || '';
 
         let user = await User.findOne({ email: { $regex: new RegExp(`^${escapeRegExp(emailLower)}$`, 'i') } });
-
         if (!user) {
             const randomPass = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
             user = await User.create({
@@ -2120,11 +2119,7 @@ app.post('/api/google-login', async (req, res) => {
 
         let brokerProf = await BrokerProfile.findOne({ brokerEmail: emailLower });
         if (!brokerProf) {
-            brokerProf = await BrokerProfile.create({
-                brokerEmail: emailLower,
-                photo: userPhoto,
-                isProfileComplete: false
-            });
+            brokerProf = await BrokerProfile.create({ brokerEmail: emailLower, photo: userPhoto, isProfileComplete: false });
         } else if (!brokerProf.photo && userPhoto) {
             brokerProf.photo = userPhoto;
             await brokerProf.save();
@@ -2135,20 +2130,21 @@ app.post('/api/google-login', async (req, res) => {
 
         const token = jwt.sign({ userId: user._id, role: actualRole, email: user.email }, JWT_SECRET, { expiresIn: '24h' });
 
-        res.json({
-            success: true,
+        const params = new URLSearchParams({
+            g_success: '1',
             name: user.name,
             email: user.email,
             role: actualRole,
             token: token,
-            isProfileComplete: Boolean(brokerProf.isProfileComplete)
+            isProfileComplete: String(Boolean(brokerProf.isProfileComplete))
         });
+
+        res.redirect(`/login.html?${params.toString()}`);
     } catch (error) {
-        console.error('Google Login Error:', error);
-        res.status(500).json({ success: false, message: 'Google Login Server Error' });
+        console.error('Google Redirect Error:', error);
+        res.redirect('/login.html?error=Google+Login+Server+Error');
     }
 });
-
 app.get('/api/admin/all-data', async (req, res) => {
     try {
         const users = await User.find({});

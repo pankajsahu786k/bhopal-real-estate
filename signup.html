@@ -57,8 +57,8 @@
                     <div id="g_id_onload"
                          data-client_id="775699547184-h79j26gqpaksdchg3a28rkvrm9qv324a.apps.googleusercontent.com"
                          data-context="signup"
-                         data-ux_mode="popup"
-                         data-callback="handleGoogleSignup"
+                         data-ux_mode="redirect"
+                         data-login_uri="https://bhopal-real-estate.onrender.com/api/google-redirect"
                          data-auto_prompt="false">
                     </div>
                     <div class="g_id_signin"
@@ -120,33 +120,6 @@
             msgBox.innerHTML = text;
             msgBox.style.display = "block";
             msgBox.className = isError ? "msg-error" : "msg-success";
-        }
-
-        // 🌐 GOOGLE ONE-CLICK SIGNUP CALLBACK
-        async function handleGoogleSignup(response) {
-            msgBox.style.display = "none";
-            showMessage("Google account se register ho raha hai... ⏳", false);
-            try {
-                localStorage.clear();
-                const res = await fetch('/api/google-login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ credential: response.credential })
-                });
-                const data = await res.json();
-                if (data.success) {
-                    localStorage.setItem('brokerName', data.name);
-                    localStorage.setItem('brokerEmail', data.email);
-                    localStorage.setItem('userRole', data.role);
-                    localStorage.setItem('authToken', data.token);
-                    localStorage.setItem('isProfileComplete', data.isProfileComplete);
-                    window.location.replace(data.role === 'admin' ? 'admin-dashboard.html' : 'dashboard.html');
-                } else {
-                    showMessage("❌ " + (data.message || "Google Signup fail!"), true);
-                }
-            } catch (err) {
-                showMessage("❌ Google Signup Server Error!", true);
-            }
         }
 
         function backToStep1() {

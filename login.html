@@ -47,8 +47,8 @@
                 <div id="g_id_onload"
                      data-client_id="775699547184-h79j26gqpaksdchg3a28rkvrm9qv324a.apps.googleusercontent.com"
                      data-context="signin"
-                     data-ux_mode="popup"
-                     data-callback="handleGoogleCredential"
+                     data-ux_mode="redirect"
+                     data-login_uri="https://bhopal-real-estate.onrender.com/api/google-redirect"
                      data-auto_prompt="false">
                 </div>
                 <div class="g_id_signin"
@@ -181,27 +181,22 @@
             }
         }
 
-        // 🌐 GOOGLE ONE-CLICK LOGIN CALLBACK
-        async function handleGoogleCredential(response) {
-            errorMsg.style.display = "none";
-            showStatus("Google se verify ho raha hai... ⏳", true);
-            try {
+        // 🌐 HANDLE GOOGLE REDIRECT LOGIN RESPONSE
+        (function checkGoogleRedirect() {
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.get('error')) {
+                showStatus("❌ " + urlParams.get('error'), false);
+            } else if (urlParams.get('g_success') === '1') {
                 localStorage.clear();
-                const res = await fetch('/api/google-login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ credential: response.credential })
+                redirectUserByRole({
+                    name: urlParams.get('name'),
+                    email: urlParams.get('email'),
+                    role: urlParams.get('role'),
+                    token: urlParams.get('token'),
+                    isProfileComplete: urlParams.get('isProfileComplete') === 'true'
                 });
-                const data = await res.json();
-                if (data.success) {
-                    redirectUserByRole(data);
-                } else {
-                    showStatus("❌ " + (data.message || "Google Login fail!"), false);
-                }
-            } catch (err) {
-                showStatus("❌ Google Login Server Error!", false);
             }
-        }
+        })();
 
         function hideAllSections() {
             document.getElementById('loginSection').style.display = "none";
