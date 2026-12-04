@@ -23,7 +23,7 @@ const customPaymentDB = {}; // 🚀 NEW: For 24-hr Async Payment Links
 // 🔴 सिक्योरिटी चाबी & Admin WhatsApp Number
 const JWT_SECRET = process.env.JWT_SECRET || 'bhopal_super_secret_key_786';
 const ADMIN_TARGET_PHONE = "919399115595";
-const GOOGLE_CLIENT_ID = "775699547184-h79j26gqpaksdchg3a28rkvrm9qv324a.apps.googleusercontent.com";
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "775699547184-63d77het0mp5tks2g5gl3q9e07mpsm49.apps.googleusercontent.com";
 const { connectToWhatsApp, sendDirectWhatsApp, getLatestQr, getWhatsAppStatus } = require('./whatsappService');
 
 // 🛡️ Helper: Safe Regex Escaper (Prevents Regex Crash & NoSQL Injection)
