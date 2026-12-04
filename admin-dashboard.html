@@ -3,7 +3,6 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Panel - Bhopal Real Estate</title>
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f7f6; margin: 0; display: flex; height: 100vh; overflow: hidden; }
@@ -40,7 +39,7 @@
             .sidebar { width: 100%; flex-direction: row; overflow-x: auto; padding: 10px 0; }
             .sidebar h2 { display: none; }
             .nav-links { display: flex; }
-            .nav-links a { padding: 10px 15px; border-left: none; border-bottom: 4px solid transparent; }
+            .nav-links a { padding: 10px 15px; border-left: none; border-bottom: 4px solid transparent; white-space: nowrap; }
         }
     </style>
 </head>
@@ -54,7 +53,7 @@
         }
     </script>
 
-    <!-- 🌟 असली साइडबार (यहाँ पेमेंट्स का लिंक जोड़ दिया है) -->
+    <!-- 🌟 Admin Sidebar -->
     <div class="sidebar">
         <h2>Bhopal Admin</h2>
         <ul class="nav-links">
@@ -63,6 +62,7 @@
             <li><a href="police-dashboard.html">👮 Verification Agent</a></li>
             <li><a href="admin-analytics.html">📈 Service Analytics</a></li>
             <li><a href="admin-payments.html">💰 Live Payments</a></li>
+            <li><a href="/qr?key=bhopal786" target="_blank">📱 WhatsApp QR Scanner</a></li>
         </ul>
     </div>
 
@@ -79,7 +79,8 @@
         <div class="container">
             <h2 style="color: #2c3e50; margin-top: 0;">स्वागत है बॉस! 👋</h2>
             
-            <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-bottom: 30px; display: flex; justify-content: space-between; align-items: center; border-left: 5px solid #9b59b6; flex-wrap: wrap; gap: 15px;">
+            <!-- 🛡️ Master Payment Control -->
+            <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; border-left: 5px solid #9b59b6; flex-wrap: wrap; gap: 15px;">
                 <div>
                     <h3 style="margin: 0 0 5px 0; color: #2c3e50;">🛡️ Master Payment Control</h3>
                     <p style="margin: 0; color: #7f8c8d; font-size: 13px;">एक क्लिक में पूरी वेबसाइट पर पेमेंट चालू या बाईपास (फ्री) करें।</p>
@@ -88,6 +89,22 @@
                     <button id="paymentToggleBtn" onclick="togglePaymentMode()" style="background: #27ae60; color: white; border: none; padding: 12px 20px; border-radius: 5px; font-weight: bold; cursor: pointer; font-size: 14px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); transition: 0.3s;">
                         Checking Status... ⏳
                     </button>
+                </div>
+            </div>
+
+            <!-- 📱 WhatsApp Server & QR Scanner Control -->
+            <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-bottom: 30px; display: flex; justify-content: space-between; align-items: center; border-left: 5px solid #25D366; flex-wrap: wrap; gap: 15px;">
+                <div>
+                    <h3 style="margin: 0 0 5px 0; color: #2c3e50;">📱 WhatsApp Server & QR Control</h3>
+                    <p style="margin: 0; color: #7f8c8d; font-size: 13px;">OTP, डिजिटल लेजर बिल और ऑटो-रिमाइंडर के लिए WhatsApp कनेक्शन चेक या री-स्कैन करें।</p>
+                </div>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <a href="/qr?key=bhopal786" target="_blank" style="background: #25D366; color: white; text-decoration: none; padding: 11px 18px; border-radius: 5px; font-weight: bold; font-size: 14px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
+                        📷 Open QR / Check Status
+                    </a>
+                    <a href="/qr-reset?key=bhopal786" target="_blank" onclick="return confirm('क्या आप सच में पुराना WhatsApp सत्र हटाकर नया QR कोड जनरेट करना चाहते हैं?')" style="background: #e74c3c; color: white; text-decoration: none; padding: 11px 18px; border-radius: 5px; font-weight: bold; font-size: 14px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
+                        🔄 Reset & New QR
+                    </a>
                 </div>
             </div>
 
@@ -111,8 +128,6 @@
             <div id="allPropertiesList">
                 <p>डेटा लोड हो रहा है...</p>
             </div>
-            
-            <!-- यहाँ से वो डुप्लीकेट साइडबार हटा दिया गया है -->
         </div>
     </div>
 
@@ -181,15 +196,15 @@
                             if(user.role !== 'admin') {
                                 roleHtml = `
                                     <select id="roleSelect_${user._id}" style="padding: 6px; border-radius: 4px; border: 1px solid #ccc;">
-    <option value="user" ${user.role === 'user' ? 'selected' : ''}>User / Broker</option>
-    <option value="customer_care" ${user.role === 'customer_care' ? 'selected' : ''}>🎧 Customer Care (Telecaller)</option>
-    <option value="employee" ${user.role === 'employee' ? 'selected' : ''}>Employee (Free Listings)</option>
-    <option value="police_agent" ${user.role === 'police_agent' ? 'selected' : ''}>Police Agent</option>
-    <option value="notary" ${user.role === 'notary' ? 'selected' : ''}>Notary (Agreement)</option>
-    <option value="loan_agent" ${user.role === 'loan_agent' ? 'selected' : ''}>Loan Agent</option>
-    <option value="transporter" ${user.role === 'transporter' ? 'selected' : ''}>Transporter</option>
-    <option value="rk_decorator" ${user.role === 'rk_decorator' ? 'selected' : ''}>RK Decorator Owner</option>
-</select>
+                                        <option value="user" ${user.role === 'user' ? 'selected' : ''}>User / Broker</option>
+                                        <option value="customer_care" ${user.role === 'customer_care' ? 'selected' : ''}>🎧 Customer Care (Telecaller)</option>
+                                        <option value="employee" ${user.role === 'employee' ? 'selected' : ''}>Employee (Free Listings)</option>
+                                        <option value="police_agent" ${user.role === 'police_agent' ? 'selected' : ''}>Police Agent</option>
+                                        <option value="notary" ${user.role === 'notary' ? 'selected' : ''}>Notary (Agreement)</option>
+                                        <option value="loan_agent" ${user.role === 'loan_agent' ? 'selected' : ''}>Loan Agent</option>
+                                        <option value="transporter" ${user.role === 'transporter' ? 'selected' : ''}>Transporter</option>
+                                        <option value="rk_decorator" ${user.role === 'rk_decorator' ? 'selected' : ''}>RK Decorator Owner</option>
+                                    </select>
                                     <button onclick="changeUserRole('${user._id}')" style="background: #f39c12; color: white; border: none; padding: 7px 12px; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 5px; margin-right: 5px;">Update Role</button>
                                 `;
                             } else {
@@ -272,11 +287,9 @@
                     window.location.href = 'rk-dashboard.html';
                 } else if (userRole === 'customer_care') {
                     window.location.href = 'support-dashboard.html';
-                }
-                else {
+                } else {
                     window.location.href = 'dashboard.html';
                 } 
-                    
             }
         }
 
@@ -303,15 +316,6 @@
                 alert("Server Error");
             }
         }
-        // 🔍 Dynamic Helper: Jis user ka role 'customer_care' hai uska WhatsApp number nikalna
-async function getActiveTelecallerPhone() {
-    const ccUser = await User.findOne({ role: 'customer_care', phone: { $ne: '' } });
-    if (ccUser && ccUser.phone) {
-        const clean = ccUser.phone.replace(/\D/g, '').slice(-10);
-        if (clean.length === 10) return '91' + clean;
-    }
-    return TELECALLER_WHATSAPP; // Fallback number (919993352339)
-}
 
         async function approveProperty(propertyId) {
             if (confirm("क्या आप इस प्रॉपर्टी को पब्लिक होमपेज पर लाइव करना चाहते हैं?")) {
