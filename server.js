@@ -2085,20 +2085,31 @@ app.post('/api/login', async (req, res) => {
     }
 });
 
-// =========================================================================
-// 🌐 DIRECT GMAIL (GOOGLE OAUTH) LOGIN & AUTO-SIGNUP ROUTE
-// =========================================================================
-// 🌐 GOOGLE REDIRECT CALLBACK (WORKS IN BROWSERS & ANDROID APK WEBVIEW)
+// 🌐 GOOGLE REDIRECT CALLBACK (FIXED TOKEN VERIFICATION)
 app.post('/api/google-redirect', async (req, res) => {
     try {
-        const { credential } = req.body;
-        if (!credential) return res.redirect('/login.html?error=Google+token+missing');
+        const credential = req.body && (req.body.credential || req.body.id_token);
+        if (!credential) {
+            return res.redirect('/login.html?error=' + encodeURIComponent('Google token nahi mila!'));
+        }
 
         const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
         const payload = await verifyRes.json();
 
-        if (!verifyRes.ok || !payload.email || payload.aud !== GOOGLE_CLIENT_ID) {
-            return res.redirect('/login.html?error=Google+verification+failed');
+        if (!verifyRes.ok || !payload || !payload.email) {
+            console.error("Google tokeninfo failed:", payload);
+            return res.redirect('/login.html?error=' + encodeURIComponent('Google account verify nahi ho paya!'));
+        }
+
+        // Agar aud aaya hai toh client ID match check karein (case-insensitive)
+        if (payload.aud && payload.aud.toString().trim().toLowerCase() !== GOOGLE_CLIENT_ID.toLowerCase()) {
+            console.error("Audience mismatch:", payload.aud, "Expected:", GOOGLE_CLIENT_ID);
+            return res.redirect('/login.html?error=' + encodeURIComponent('Client ID mismatch! Kripya sahi Client ID check karein.'));
+        }
+
+        // Email verified check (agar field maujood hai)
+        if (payload.email_verified === 'false' || payload.email_verified === false) {
+            return res.redirect('/login.html?error=' + encodeURIComponent('Gmail account verified nahi hai!'));
         }
 
         const emailLower = payload.email.toLowerCase().trim();
@@ -2119,7 +2130,11 @@ app.post('/api/google-redirect', async (req, res) => {
 
         let brokerProf = await BrokerProfile.findOne({ brokerEmail: emailLower });
         if (!brokerProf) {
-            brokerProf = await BrokerProfile.create({ brokerEmail: emailLower, photo: userPhoto, isProfileComplete: false });
+            brokerProf = await BrokerProfile.create({
+                brokerEmail: emailLower,
+                photo: userPhoto,
+                isProfileComplete: false
+            });
         } else if (!brokerProf.photo && userPhoto) {
             brokerProf.photo = userPhoto;
             await brokerProf.save();
@@ -2139,10 +2154,10 @@ app.post('/api/google-redirect', async (req, res) => {
             isProfileComplete: String(Boolean(brokerProf.isProfileComplete))
         });
 
-        res.redirect(`/login.html?${params.toString()}`);
+        return res.redirect(`/login.html?${params.toString()}`);
     } catch (error) {
         console.error('Google Redirect Error:', error);
-        res.redirect('/login.html?error=Google+Login+Server+Error');
+        return res.redirect('/login.html?error=' + encodeURIComponent('Google Login Server Error!'));
     }
 });
 app.get('/api/admin/all-data', async (req, res) => {
