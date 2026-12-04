@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Login - Bhopal Properties</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Poppins', sans-serif; }
         body { background: linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.65)), url('https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80') center/cover no-repeat fixed; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 20px; }
@@ -23,8 +24,11 @@
         .msg-box { padding: 10px 12px; border-radius: 8px; margin-bottom: 18px; display: none; font-size: 13px; font-weight: 500; }
         .msg-error { background: #ffeaa7; color: #d63031; border-left: 4px solid #d63031; }
         .msg-success { background: #dff9fb; color: #16a34a; border-left: 4px solid #16a34a; }
-        
-        /* 👤 User ID Reveal Box */
+        .divider { display: flex; align-items: center; text-align: center; margin: 18px 0; color: #94a3b8; font-size: 12px; font-weight: 600; }
+        .divider::before, .divider::after { content: ''; flex: 1; border-bottom: 1px solid #cbd5e1; }
+        .divider:not(:empty)::before { margin-right: 10px; }
+        .divider:not(:empty)::after { margin-left: 10px; }
+        .google-btn-wrap { display: flex; justify-content: center; margin-bottom: 10px; }
         .userid-badge { background: #f0fdf4; border: 2px dashed #22c55e; border-radius: 12px; padding: 14px; margin-bottom: 18px; text-align: center; }
         .userid-badge .label { font-size: 12px; color: #15803d; font-weight: 600; text-transform: uppercase; }
         .userid-badge .val { font-size: 16px; color: #1e293b; font-weight: 700; margin-top: 4px; word-break: break-all; }
@@ -39,10 +43,31 @@
 
         <!-- 🔐 SECTION 1: MAIN LOGIN FORM -->
         <div id="loginSection">
+            <div class="google-btn-wrap">
+                <div id="g_id_onload"
+                     data-client_id="775699547184-h79j26gqpaksdchg3a28rkvrm9qv324a.apps.googleusercontent.com"
+                     data-context="signin"
+                     data-ux_mode="popup"
+                     data-callback="handleGoogleCredential"
+                     data-auto_prompt="false">
+                </div>
+                <div class="g_id_signin"
+                     data-type="standard"
+                     data-shape="pill"
+                     data-theme="outline"
+                     data-text="continue_with"
+                     data-size="large"
+                     data-logo_alignment="left"
+                     data-width="340">
+                </div>
+            </div>
+
+            <div class="divider">OR LOGIN WITH MOBILE / EMAIL</div>
+
             <form id="loginForm">
                 <div class="input-group">
-                    <label>User ID (Email Address)</label>
-                    <input type="email" id="email" placeholder="name@example.com" required>
+                    <label>Mobile Number OR Email ID</label>
+                    <input type="text" id="email" placeholder="10-Digit Mobile No. या Email डालें" required>
                 </div>
                 <div class="input-group" style="margin-bottom: 8px;">
                     <label>Password</label>
@@ -58,7 +83,7 @@
             </div>
         </div>
 
-        <!-- 📲 SECTION 2: FORGOT - STEP 1 (ENTER MOBILE OR EMAIL) -->
+        <!-- 📲 SECTION 2: FORGOT - STEP 1 -->
         <div id="forgotStep1" style="display: none;">
             <form id="forgotRequestForm">
                 <div class="input-group">
@@ -72,7 +97,7 @@
             </div>
         </div>
 
-        <!-- 🔍 SECTION 3: FORGOT - STEP 2 (VERIFY WHATSAPP OTP) -->
+        <!-- 🔍 SECTION 3: FORGOT - STEP 2 -->
         <div id="forgotStep2" style="display: none;">
             <form id="verifyOtpOnlyForm">
                 <div class="input-group">
@@ -86,10 +111,10 @@
             </div>
         </div>
 
-        <!-- 🔑 SECTION 4: FORGOT - STEP 3 (SHOW USER ID + CREATE NEW PASSWORD) -->
+        <!-- 🔑 SECTION 4: FORGOT - STEP 3 -->
         <div id="forgotStep3" style="display: none;">
             <div class="userid-badge">
-                <div class="label">👤 आपकी रजिस्टर्ड User ID (Email):</div>
+                <div class="label">👤 आपकी रजिस्टर्ड User ID:</div>
                 <div class="val" id="revealedUserId">user@example.com</div>
                 <div style="font-size: 12px; color: #64748b; margin-top: 4px;" id="revealedUserName"></div>
             </div>
@@ -119,6 +144,65 @@
             errorMsg.style.display = "block";
         }
 
+        function redirectUserByRole(data) {
+            if (data.role === 'tenant') {
+                localStorage.setItem('tenantEmail', data.tenantData.tenantEmail);
+                localStorage.setItem('userRole', 'tenant');
+                localStorage.setItem('brokerName', data.tenantData.tenantName);
+                localStorage.setItem('authToken', data.token);
+                window.location.href = 'tenant-dashboard.html';
+                return;
+            }
+
+            localStorage.setItem('brokerName', data.name);
+            localStorage.setItem('brokerEmail', data.email);
+            localStorage.setItem('userRole', data.role);
+            localStorage.setItem('authToken', data.token);
+            localStorage.setItem('isProfileComplete', data.isProfileComplete);
+
+            const cleanRole = data.role ? data.role.trim() : '';
+
+            if (cleanRole === 'admin') {
+                window.location.replace('admin-dashboard.html');
+            } else if (cleanRole === 'customer_care') {
+                window.location.replace('support-dashboard.html');
+            } else if (cleanRole === 'police_agent') {
+                window.location.replace('police-dashboard.html');
+            } else if (cleanRole === 'notary') {
+                window.location.replace('notary-dashboard.html');
+            } else if (cleanRole === 'loan_agent') {
+                window.location.replace('loan-dashboard.html');
+            } else if (cleanRole === 'transporter') {
+                window.location.replace('transporter-dashboard.html');
+            } else if (cleanRole === 'rk_decorator') {
+                window.location.replace('rk-dashboard.html');
+            } else {
+                window.location.replace('dashboard.html');
+            }
+        }
+
+        // 🌐 GOOGLE ONE-CLICK LOGIN CALLBACK
+        async function handleGoogleCredential(response) {
+            errorMsg.style.display = "none";
+            showStatus("Google se verify ho raha hai... ⏳", true);
+            try {
+                localStorage.clear();
+                const res = await fetch('/api/google-login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ credential: response.credential })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    redirectUserByRole(data);
+                } else {
+                    showStatus("❌ " + (data.message || "Google Login fail!"), false);
+                }
+            } catch (err) {
+                showStatus("❌ Google Login Server Error!", false);
+            }
+        }
+
         function hideAllSections() {
             document.getElementById('loginSection').style.display = "none";
             document.getElementById('forgotStep1').style.display = "none";
@@ -146,9 +230,7 @@
             document.getElementById('password').focus();
         }
 
-        // ==========================================
-        // 1️⃣ MAIN LOGIN HANDLER (Aapka Purana Logic 100% Safe)
-        // ==========================================
+        // 1️⃣ MAIN LOGIN HANDLER
         document.getElementById('loginForm').addEventListener('submit', async function(e) {
             e.preventDefault();
             const btn = document.getElementById('loginBtn');
@@ -170,40 +252,7 @@
                 const data = await res.json();
                 
                 if (data.success) {
-                    if (data.role === 'tenant') {
-                        localStorage.setItem('tenantEmail', data.tenantData.tenantEmail);
-                        localStorage.setItem('userRole', 'tenant');
-                        localStorage.setItem('brokerName', data.tenantData.tenantName);
-                        localStorage.setItem('authToken', data.token);
-                        window.location.href = 'tenant-dashboard.html';
-                        return;
-                    }
-
-                    localStorage.setItem('brokerName', data.name);
-                    localStorage.setItem('brokerEmail', data.email);
-                    localStorage.setItem('userRole', data.role);
-                    localStorage.setItem('authToken', data.token);
-                    localStorage.setItem('isProfileComplete', data.isProfileComplete);
-
-                    const cleanRole = data.role ? data.role.trim() : '';
-
-                    if (cleanRole === 'admin') {
-    window.location.replace('admin-dashboard.html');
-} else if (cleanRole === 'customer_care') {
-    window.location.replace('support-dashboard.html');
-} else if (cleanRole === 'police_agent') {
-                        window.location.replace('police-dashboard.html');
-                    } else if (cleanRole === 'notary') {
-                        window.location.replace('notary-dashboard.html');
-                    } else if (cleanRole === 'loan_agent') {
-                        window.location.replace('loan-dashboard.html');
-                    } else if (cleanRole === 'transporter') {
-                        window.location.replace('transporter-dashboard.html');
-                    } else if (cleanRole === 'rk_decorator') {
-                        window.location.replace('rk-dashboard.html');
-                    } else {
-                        window.location.replace('dashboard.html');
-                    }
+                    redirectUserByRole(data);
                 } else {
                     showStatus("❌ " + (data.message || "लॉगिन विफल!"), false);
                     btn.innerText = "Log In 🚀";
@@ -215,9 +264,7 @@
             }
         });
 
-        // ==========================================
         // 2️⃣ STEP 1: SEND OTP ON WHATSAPP
-        // ==========================================
         document.getElementById('forgotRequestForm').addEventListener('submit', async function(e) {
             e.preventDefault();
             const btn = document.getElementById('sendResetOtpBtn');
@@ -251,9 +298,7 @@
             }
         });
 
-        // ==========================================
         // 3️⃣ STEP 2: VERIFY OTP & SHOW USER ID
-        // ==========================================
         document.getElementById('verifyOtpOnlyForm').addEventListener('submit', async function(e) {
             e.preventDefault();
             const btn = document.getElementById('verifyOtpBtn');
@@ -290,9 +335,7 @@
             }
         });
 
-        // ==========================================
         // 4️⃣ STEP 3: SAVE NEW PASSWORD
-        // ==========================================
         document.getElementById('forgotResetPassForm').addEventListener('submit', async function(e) {
             e.preventDefault();
             const btn = document.getElementById('resetPassBtn');

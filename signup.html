@@ -5,23 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Create Account - Bhopal Properties</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Poppins', sans-serif; }
         body { background: linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.65)), url('https://images.unsplash.com/photo-1600585154340-be6161a56a0c?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80') center/cover no-repeat fixed; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 15px; overflow-x: hidden; }
         .signup-card { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px); padding: 40px 30px; border-radius: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.4); border: 1px solid rgba(255, 255, 255, 0.2); width: 100%; max-width: 420px; text-align: center; }
         .logo { font-size: 28px; font-weight: 700; color: #2c3e50; margin-bottom: 5px; }
         .logo span { color: #3498db; }
-        .subtitle { color: #576574; font-size: 14px; margin-bottom: 25px; line-height: 1.5; }
+        .subtitle { color: #576574; font-size: 14px; margin-bottom: 20px; line-height: 1.5; }
         .input-group { margin-bottom: 15px; text-align: left; }
         .input-group label { display: block; font-weight: 600; color: #2c3e50; margin-bottom: 8px; font-size: 13px; }
         .input-group input { width: 100%; padding: 14px; border: 2px solid transparent; border-radius: 12px; font-size: 15px; transition: all 0.3s ease; outline: none; background: #f1f2f6; color: #2c3e50; font-weight: 500; }
         .input-group input:focus { border-color: #3498db; background: white; box-shadow: 0 0 0 4px rgba(52, 152, 219, 0.15); }
         
-        /* 📱 WhatsApp Phone Wrapper */
         .phone-wrapper { display: flex; align-items: center; background: #f1f2f6; border-radius: 12px; border: 2px solid transparent; overflow: hidden; transition: all 0.3s ease; }
         .phone-wrapper:focus-within { border-color: #25D366; background: white; box-shadow: 0 0 0 4px rgba(37, 211, 102, 0.15); }
         .phone-prefix { background: #e2e8f0; padding: 14px 12px; font-weight: 700; color: #2c3e50; font-size: 15px; border-right: 1px solid #cbd5e1; }
         .phone-wrapper input { border: none !important; background: transparent !important; box-shadow: none !important; border-radius: 0 !important; }
+
+        .divider { display: flex; align-items: center; text-align: center; margin: 16px 0; color: #94a3b8; font-size: 12px; font-weight: 600; }
+        .divider::before, .divider::after { content: ''; flex: 1; border-bottom: 1px solid #cbd5e1; }
+        .divider:not(:empty)::before { margin-right: 10px; }
+        .divider:not(:empty)::after { margin-left: 10px; }
+        .google-btn-wrap { display: flex; justify-content: center; margin-bottom: 8px; }
 
         .action-btn { width: 100%; padding: 15px; background: #3498db; color: white; border: none; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer; transition: all 0.3s ease; margin-top: 10px; box-shadow: 0 4px 15px rgba(52, 152, 219, 0.2); }
         .action-btn:hover { background: #2980b9; transform: translateY(-2px); }
@@ -34,26 +40,43 @@
         .msg-error { background: #ffeaa7; color: #d63031; border-left: 4px solid #d63031; }
         .msg-success { background: #dff9fb; color: #27ae60; border-left: 4px solid #27ae60; }
         #step2 { display: none; }
-        @media (max-width: 480px) { .signup-card { padding: 25px 20px; border-radius: 20px; } .logo { font-size: 24px; } .subtitle { font-size: 13px; margin-bottom: 20px; } .input-group input { padding: 12px; font-size: 14px; } .phone-prefix { padding: 12px; font-size: 14px; } .action-btn { padding: 14px; font-size: 15px; } #otpCode { font-size: 24px !important; letter-spacing: 8px !important; } }
+        @media (max-width: 480px) { .signup-card { padding: 25px 20px; border-radius: 20px; } .logo { font-size: 24px; } .subtitle { font-size: 13px; margin-bottom: 18px; } .input-group input { padding: 12px; font-size: 14px; } .phone-prefix { padding: 12px; font-size: 14px; } .action-btn { padding: 14px; font-size: 15px; } #otpCode { font-size: 24px !important; letter-spacing: 8px !important; } }
     </style>
 </head>
 <body>
 
     <div class="signup-card">
         <div class="logo">Create <span>Account</span> ✨</div>
-        <p class="subtitle" id="formSubtitle">Register as a broker and verify via WhatsApp OTP.</p>
+        <p class="subtitle" id="formSubtitle">Register with Google or WhatsApp Number.</p>
         
         <div id="messageBox"></div>
         
         <form id="signupForm">
             <div id="step1">
-                <div class="input-group">
-                    <label>Full Name</label>
-                    <input type="text" id="name" placeholder="Enter your full name" required>
+                <div class="google-btn-wrap">
+                    <div id="g_id_onload"
+                         data-client_id="775699547184-h79j26gqpaksdchg3a28rkvrm9qv324a.apps.googleusercontent.com"
+                         data-context="signup"
+                         data-ux_mode="popup"
+                         data-callback="handleGoogleSignup"
+                         data-auto_prompt="false">
+                    </div>
+                    <div class="g_id_signin"
+                         data-type="standard"
+                         data-shape="pill"
+                         data-theme="outline"
+                         data-text="signup_with"
+                         data-size="large"
+                         data-logo_alignment="left"
+                         data-width="340">
+                    </div>
                 </div>
+
+                <div class="divider">OR REGISTER WITH MOBILE</div>
+
                 <div class="input-group">
-                    <label>Email Address</label>
-                    <input type="email" id="email" placeholder="name@example.com" required>
+                    <label>Full Name *</label>
+                    <input type="text" id="name" placeholder="Enter your full name" required>
                 </div>
                 <div class="input-group">
                     <label style="color: #16a34a;">WhatsApp Mobile Number *</label>
@@ -63,7 +86,11 @@
                     </div>
                 </div>
                 <div class="input-group">
-                    <label>Create Password</label>
+                    <label>Email Address <span style="color:#64748b; font-weight:normal;">(Optional - अगर ईमेल नहीं है तो खाली छोड़ दें)</span></label>
+                    <input type="email" id="email" placeholder="name@example.com (Optional)">
+                </div>
+                <div class="input-group">
+                    <label>Create Password *</label>
                     <input type="password" id="password" placeholder="Min 6 characters" required minlength="6">
                 </div>
                 <button type="submit" class="action-btn" id="signupBtn">Send WhatsApp OTP 📲</button>
@@ -95,6 +122,33 @@
             msgBox.className = isError ? "msg-error" : "msg-success";
         }
 
+        // 🌐 GOOGLE ONE-CLICK SIGNUP CALLBACK
+        async function handleGoogleSignup(response) {
+            msgBox.style.display = "none";
+            showMessage("Google account se register ho raha hai... ⏳", false);
+            try {
+                localStorage.clear();
+                const res = await fetch('/api/google-login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ credential: response.credential })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    localStorage.setItem('brokerName', data.name);
+                    localStorage.setItem('brokerEmail', data.email);
+                    localStorage.setItem('userRole', data.role);
+                    localStorage.setItem('authToken', data.token);
+                    localStorage.setItem('isProfileComplete', data.isProfileComplete);
+                    window.location.replace(data.role === 'admin' ? 'admin-dashboard.html' : 'dashboard.html');
+                } else {
+                    showMessage("❌ " + (data.message || "Google Signup fail!"), true);
+                }
+            } catch (err) {
+                showMessage("❌ Google Signup Server Error!", true);
+            }
+        }
+
         function backToStep1() {
             document.getElementById('step2').style.display = "none";
             document.getElementById('step1').style.display = "block";
@@ -111,8 +165,9 @@
             msgBox.style.display = "none";
             
             const name = document.getElementById('name').value.trim();
-            const email = document.getElementById('email').value.trim();
             const phone = document.getElementById('phone').value.trim();
+            const emailInput = document.getElementById('email').value.trim();
+            const email = emailInput || `${phone}@bhopal.local`;
             const password = document.getElementById('password').value;
             
             try {

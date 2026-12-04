@@ -23,6 +23,7 @@ const customPaymentDB = {}; // 🚀 NEW: For 24-hr Async Payment Links
 // 🔴 सिक्योरिटी चाबी & Admin WhatsApp Number
 const JWT_SECRET = process.env.JWT_SECRET || 'bhopal_super_secret_key_786';
 const ADMIN_TARGET_PHONE = "919399115595";
+const GOOGLE_CLIENT_ID = "775699547184-h79j26gqpaksdchg3a28rkvrm9qv324a.apps.googleusercontent.com";
 const { connectToWhatsApp, sendDirectWhatsApp, getLatestQr, getWhatsAppStatus } = require('./whatsappService');
 
 // 🛡️ Helper: Safe Regex Escaper (Prevents Regex Crash & NoSQL Injection)
@@ -1093,7 +1094,6 @@ app.get('/api/public/tenant-ledger/:id', async (req, res) => {
     }
 });
 
-// 📱 QR CODE DISPLAY ROUTE (REAL STATUS + ONE-CLICK RESET)
 // 🔒 ADMIN SECRET KEY FOR WHATSAPP QR ACCESS
 const QR_ADMIN_KEY = process.env.QR_ADMIN_KEY || "bhopal786";
 
@@ -1752,13 +1752,13 @@ app.post('/api/update-profile', upload.single('profilePhoto'), async (req, res) 
 });
 
 // =========================================================================
-// 🔐 WHATSAPP OTP SIGNUP & VERIFICATION ROUTES
+// 🔐 WHATSAPP OTP SIGNUP & VERIFICATION ROUTES (OPTIONAL EMAIL SUPPORTED)
 // =========================================================================
 app.post('/api/signup', async (req, res) => {
     try {
         const { name, email, phone, password } = req.body;
-        const emailLower = email ? email.toLowerCase().trim() : '';
         const cleanPhone = phone ? phone.trim().replace(/\D/g, '').slice(-10) : '';
+        const emailLower = (email && email.trim()) ? email.toLowerCase().trim() : `${cleanPhone}@bhopal.local`;
 
         if (!cleanPhone || cleanPhone.length !== 10) {
             return res.status(400).json({ success: false, message: 'कृपया सही 10 अंकों का WhatsApp नंबर डालें!' });
@@ -1766,7 +1766,7 @@ app.post('/api/signup', async (req, res) => {
 
         const existingUser = await User.findOne({ email: emailLower });
         if (existingUser) {
-            return res.status(400).json({ success: false, message: 'यह Email पहले से रजिस्टर्ड है!' });
+            return res.status(400).json({ success: false, message: 'यह Email या मोबाइल नंबर पहले से रजिस्टर्ड है!' });
         }
 
         const existingPhoneUser = await User.findOne({ phone: cleanPhone });
@@ -1778,7 +1778,7 @@ app.post('/api/signup', async (req, res) => {
         const hashedPassword = await bcrypt.hash(password, 10);
         const otp = Math.floor(1000 + Math.random() * 9000).toString();
         
-        await PendingUser.deleteMany({ email: emailLower });
+        await PendingUser.deleteMany({ $or: [{ email: emailLower }, { phone: cleanPhone }] });
         const newPendingUser = new PendingUser({ 
             name, 
             email: emailLower, 
@@ -2014,17 +2014,24 @@ app.get('/download-app', (req, res) => {
     });
 });
 
-// 🌟 UPGRADED: LOGIN ROUTE (100% Accurate Password Check & Sync)
+// 🌟 UPGRADED: LOGIN ROUTE (SUPPORTS EMAIL + 10-DIGIT MOBILE NUMBER)
 app.post('/api/login', async (req, res) => {
     try {
         const { email, password } = req.body;
         if (!email || !password) {
-            return res.status(400).json({ success: false, message: 'Kripya Email aur Password dono bharein!' });
+            return res.status(400).json({ success: false, message: 'Kripya Mobile/Email aur Password dono bharein!' });
         }
 
         const emailLower = email.toLowerCase().trim();
+        const digitsOnly = emailLower.replace(/\D/g, '').slice(-10);
 
-        const user = await User.findOne({ email: { $regex: new RegExp(`^${escapeRegExp(emailLower)}$`, 'i') } });
+        const userQuery = emailLower.includes('@')
+            ? { email: { $regex: new RegExp(`^${escapeRegExp(emailLower)}$`, 'i') } }
+            : (digitsOnly.length === 10
+                ? { $or: [{ phone: { $regex: digitsOnly } }, { email: `${digitsOnly}@bhopal.local` }] }
+                : { email: emailLower });
+
+        const user = await User.findOne(userQuery);
         if (user) {
             const isMatch = await bcrypt.compare(password, user.password);
             const isPlainMatch = (password === user.password);
@@ -2070,10 +2077,75 @@ app.post('/api/login', async (req, res) => {
             return res.json({ success: true, name: tenant.tenantName, email: tenant.tenantEmail, role: 'tenant', token: token, tenantData: tenant });
         }
 
-        return res.status(401).json({ success: false, message: 'Galat Email ya Password!' });
+        return res.status(401).json({ success: false, message: 'Galat Mobile/Email ya Password!' });
     } catch (error) { 
         console.error("Login Error:", error);
         res.status(500).json({ success: false, message: 'Server Error' }); 
+    }
+});
+
+// =========================================================================
+// 🌐 DIRECT GMAIL (GOOGLE OAUTH) LOGIN & AUTO-SIGNUP ROUTE
+// =========================================================================
+app.post('/api/google-login', async (req, res) => {
+    try {
+        const { credential } = req.body;
+        if (!credential) {
+            return res.status(400).json({ success: false, message: 'Google token missing!' });
+        }
+
+        const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+        const payload = await verifyRes.json();
+
+        if (!verifyRes.ok || !payload.email || payload.aud !== GOOGLE_CLIENT_ID) {
+            return res.status(401).json({ success: false, message: 'Google verification fail ho gayi! Dobara try karein.' });
+        }
+
+        const emailLower = payload.email.toLowerCase().trim();
+        const userName = payload.name || emailLower.split('@')[0];
+        const userPhoto = payload.picture || '';
+
+        let user = await User.findOne({ email: { $regex: new RegExp(`^${escapeRegExp(emailLower)}$`, 'i') } });
+
+        if (!user) {
+            const randomPass = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
+            user = await User.create({
+                name: userName,
+                email: emailLower,
+                phone: '',
+                password: randomPass,
+                role: emailLower === 'devilking786k@sahu.com' ? 'admin' : 'user'
+            });
+        }
+
+        let brokerProf = await BrokerProfile.findOne({ brokerEmail: emailLower });
+        if (!brokerProf) {
+            brokerProf = await BrokerProfile.create({
+                brokerEmail: emailLower,
+                photo: userPhoto,
+                isProfileComplete: false
+            });
+        } else if (!brokerProf.photo && userPhoto) {
+            brokerProf.photo = userPhoto;
+            await brokerProf.save();
+        }
+
+        let actualRole = user.role || 'user';
+        if (emailLower === 'devilking786k@sahu.com') actualRole = 'admin';
+
+        const token = jwt.sign({ userId: user._id, role: actualRole, email: user.email }, JWT_SECRET, { expiresIn: '24h' });
+
+        res.json({
+            success: true,
+            name: user.name,
+            email: user.email,
+            role: actualRole,
+            token: token,
+            isProfileComplete: Boolean(brokerProf.isProfileComplete)
+        });
+    } catch (error) {
+        console.error('Google Login Error:', error);
+        res.status(500).json({ success: false, message: 'Google Login Server Error' });
     }
 });
 
