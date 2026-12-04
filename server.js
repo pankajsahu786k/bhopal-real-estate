@@ -20,9 +20,10 @@ const activePayments = {};
 const pendingForms = {};
 const customPaymentDB = {}; // 🚀 NEW: For 24-hr Async Payment Links
 
-// 🔴 सिक्योरिटी चाबी
+// 🔴 सिक्योरिटी चाबी & Admin WhatsApp Number
 const JWT_SECRET = process.env.JWT_SECRET || 'bhopal_super_secret_key_786';
-const { connectToWhatsApp, sendDirectWhatsApp, getLatestQr } = require('./whatsappService');
+const ADMIN_TARGET_PHONE = "919399115595";
+const { connectToWhatsApp, sendDirectWhatsApp, getLatestQr, getWhatsAppStatus } = require('./whatsappService');
 
 // 🛡️ Helper: Safe Regex Escaper (Prevents Regex Crash & NoSQL Injection)
 const escapeRegExp = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -927,7 +928,7 @@ async function processGreetingsAndWishes(forcedFestivalName = null) {
         if (festivalName) {
             console.log(`🎉 Tyohar Triggered: ${festivalName} (${todayKey}). Broadcasting wishes...`);
 
-            await sendDirectWhatsApp("919399115595", `🪔 *Festival Auto-Broadcast Started:* Aaj *${festivalName}* (${todayKey}-${currentYear}) ki shubhkamnayein sabhi Brokers (${allBrokers.length}) aur Active Tenants (${activeTenants.length}) ko bheji ja rahi hain!`);
+            await sendDirectWhatsApp(ADMIN_TARGET_PHONE, `🪔 *Festival Auto-Broadcast Started:* Aaj *${festivalName}* (${todayKey}-${currentYear}) ki shubhkamnayein sabhi Brokers (${allBrokers.length}) aur Active Tenants (${activeTenants.length}) ko bheji ja rahi hain!`);
 
             for (const broker of allBrokers) {
                 if (broker.phone) {
@@ -1004,7 +1005,7 @@ app.get('/api/admin/pending-assistances', async (req, res) => {
 });
 
 // ==========================================
-// 🤖 WHATSAPP AI PROPERTY SEARCH + ADMIN AI TRADING AGENT & F&O ENGINE
+// 🤖 WHATSAPP AI PROPERTY SEARCH & PAYMENT LINK RESEND BOT
 // ==========================================
 app.post('/api/whatsapp/incoming-bot', async (req, res) => {
     try {
@@ -1015,9 +1016,9 @@ app.post('/api/whatsapp/incoming-bot', async (req, res) => {
         const cleanSender = senderPhone.replace(/\D/g, '').slice(-10);
 
         // 🪔 ADMIN INSTANT FESTIVAL BROADCAST COMMAND (e.g., "wish Dhanteras")
-        if (query.startsWith('wish ') && cleanSender === STOCK_TARGET_PHONE.slice(-10)) {
+        if (query.startsWith('wish ') && cleanSender === ADMIN_TARGET_PHONE.slice(-10)) {
             const festName = messageText.trim().slice(5).trim();
-            await sendDirectWhatsApp(STOCK_TARGET_PHONE, `🪔 *${festName}* ki shubhkamnayein sabhi Brokers aur Tenants ko bheji ja rahi hain...`);
+            await sendDirectWhatsApp(ADMIN_TARGET_PHONE, `🪔 *${festName}* ki shubhkamnayein sabhi Brokers aur Tenants ko bheji ja rahi hain...`);
             processGreetingsAndWishes(festName);
             return res.json({ success: true });
         }
@@ -1032,39 +1033,6 @@ app.post('/api/whatsapp/incoming-bot', async (req, res) => {
                 await sendDirectWhatsApp(senderPhone, `🔗 *ऑनलाइन पेमेंट लिंक (Bhopal Properties)*\n\nनमस्ते *${tenant.tenantName}* जी (${tenant.roomOrFlatNo}),\nआपकी देय राशि *₹${dueAmt}* के भुगतान के लिए नई लिंक यहाँ है:\n\n👉 ${payLink}`);
                 return res.json({ success: true });
             }
-        }
-
-        // 🔒 EXCLUSIVE STOCK, F&O & ₹10K AI AGENT COMMANDS ONLY FOR 919399115595
-        const isFastFnO = ['fno', 'f&o', 'f and o', 'nifty', 'banknifty'].some(k => query.includes(k));
-        const isWalletCmd = ['wallet', 'portfolio', 'agent', 'fund', 'balance', 'reset wallet'].some(k => query.includes(k));
-        const isStockCmd = ['stock', 'best deal', 'market', 'report'].some(k => query.includes(k));
-
-        if (isFastFnO || isWalletCmd || isStockCmd) {
-            if (cleanSender !== STOCK_TARGET_PHONE.slice(-10)) {
-                await sendDirectWhatsApp(senderPhone, "🔒 Yeh Stock & AI Trading Agent Command sirf Authorized Admin Number ke liye locked hai.");
-                return res.json({ success: false, message: "Unauthorized stock command blocked" });
-            }
-
-            if (query.includes('reset wallet')) {
-                await AiAgentWallet.deleteMany({ adminPhone: STOCK_TARGET_PHONE });
-                await getOrInitWallet();
-                await sendDirectWhatsApp(STOCK_TARGET_PHONE, "🔄 *AI AGENT WALLET RESET!* Aapka virtual trading fund wapas *₹10,000* par set kar diya gaya hai aur saare open trades clear ho gaye hain.");
-                return res.json({ success: true });
-            }
-
-            if (isWalletCmd) {
-                await sendWalletStatusToWhatsApp();
-                return res.json({ success: true });
-            }
-
-            if (isFastFnO && !query.includes('stock')) {
-                await sendFastFnORadar();
-                return res.json({ success: true });
-            }
-
-            await sendDirectWhatsApp(STOCK_TARGET_PHONE, "🤖 *AI Trading Agent* live 15m chart patterns aur aapka ₹10,000 portfolio scan kar raha hai...");
-            await sendScheduledStockNotification(false);
-            return res.json({ success: true, message: "On-demand Stock & F&O report sent to Admin!" });
         }
 
         let filter = { status: 'approved' };
@@ -1125,30 +1093,51 @@ app.get('/api/public/tenant-ledger/:id', async (req, res) => {
     }
 });
 
-// 📱 QR CODE DISPLAY ROUTE (FOR EASY SCANNING)
+// 📱 QR CODE DISPLAY ROUTE (REAL STATUS + ONE-CLICK RESET)
 app.get('/qr', (req, res) => {
     const qrData = getLatestQr();
+    const status = getWhatsAppStatus();
+
+    if (status.isConnected) {
+        return res.send(`
+            <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh;font-family:Arial,sans-serif;text-align:center;">
+                <h2 style="color:#16a34a;">✅ WhatsApp Connected & Active!</h2>
+                <p>Aapka WhatsApp server bilkul sahi kaam kar raha hai.</p>
+                <a href="/qr-reset" style="margin-top:15px;padding:10px 20px;background:#dc2626;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">🔄 Force Reset & New QR</a>
+            </div>
+        `);
+    }
+
     if (!qrData) {
         return res.send(`
             <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh;font-family:Arial,sans-serif;text-align:center;">
-                <h2 style="color:#25D366;">WhatsApp Connection Status</h2>
-                <p>WhatsApp ya toh pehle se <b>Connected</b> hai, ya QR code generate ho raha hai.</p>
-                <p>Agar scan nahi hua hai toh 5 second baad page refresh karein.</p>
-                <button onclick="location.reload()" style="padding:10px 20px;font-size:16px;cursor:pointer;background:#25D366;color:#fff;border:none;border-radius:5px;">Refresh</button>
+                <h2 style="color:#d97706;">⏳ Naya QR Code Generate Ho Raha Hai...</h2>
+                <p>Kripya 3 second ruk kar page refresh karein, ya neeche Reset button dabayein.</p>
+                <div style="display:flex;gap:10px;margin-top:15px;">
+                    <button onclick="location.reload()" style="padding:10px 20px;font-size:15px;cursor:pointer;background:#25D366;color:#fff;border:none;border-radius:6px;font-weight:bold;">🔄 Refresh</button>
+                    <a href="/qr-reset" style="padding:10px 20px;font-size:15px;background:#1e1b4b;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">🧹 Generate Fresh QR</a>
+                </div>
+                <script>setTimeout(() => location.reload(), 4000);</script>
             </div>
         `);
     }
 
     res.send(`
         <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh;font-family:Arial,sans-serif;text-align:center;">
-            <h2>WhatsApp Web Scanner</h2>
+            <h2>📱 WhatsApp Web Scanner</h2>
             <p>WhatsApp open karein > <b>Linked Devices</b> > <b>Link a Device</b> se scan karein</p>
-            <div style="padding:15px;background:#fff;border:2px solid #25D366;border-radius:12px;display:inline-block;box-shadow:0 4px 10px rgba(0,0,0,0.1);">
+            <div style="padding:15px;background:#fff;border:3px solid #25D366;border-radius:12px;display:inline-block;box-shadow:0 4px 12px rgba(0,0,0,0.12);">
                 <img src="${qrData}" alt="WhatsApp QR Code" style="width:280px;height:280px;display:block;" />
             </div>
-            <p style="color:#666;font-size:13px;margin-top:12px;">QR expire hone par page refresh karein.</p>
+            <p style="color:#666;font-size:13px;margin-top:12px;">Scan karne ke 5 second baad page refresh karein.</p>
+            <button onclick="location.reload()" style="margin-top:8px;padding:8px 18px;background:#1e1b4b;color:#fff;border:none;border-radius:5px;cursor:pointer;">Check Status</button>
         </div>
     `);
+});
+
+app.get('/qr-reset', async (req, res) => {
+    await connectToWhatsApp(true);
+    setTimeout(() => res.redirect('/qr'), 2500);
 });
 
 // =========================================================================
@@ -1594,7 +1583,7 @@ app.get('/api/get-properties', async (req, res) => {
         res.json(properties || []);
     } catch (error) { 
         console.error("Get Properties Error:", error);
-        res.status(200).json([]); // Return empty array instead of 500 so frontend doesn't show red error banner
+        res.status(200).json([]);
     }
 });
 
@@ -2653,7 +2642,7 @@ app.post('/api/support/whatsapp-command', async (req, res) => {
         const activeCCPhone = await getActiveTelecallerPhone();
         const cleanSender = (senderPhone || '').replace(/\D/g, '').slice(-10);
 
-        if (!isTrustedBridge && cleanSender !== activeCCPhone.slice(-10) && cleanSender !== STOCK_TARGET_PHONE.slice(-10)) {
+        if (!isTrustedBridge && cleanSender !== activeCCPhone.slice(-10) && cleanSender !== ADMIN_TARGET_PHONE.slice(-10)) {
             return res.json({ success: false, message: "Unauthorized Telecaller Number" });
         }
 
@@ -2841,609 +2830,7 @@ app.post('/api/support/ask-tenant-meter/:tenantId', async (req, res) => {
     }
 });
 
-// =========================================================================
-// 🤖 AUTONOMOUS ₹10,000 AI FUND MANAGER + PRO F&O PATTERN & CHART ENGINE
-// =========================================================================
-const STOCK_TARGET_PHONE = "919399115595"; // 🔒 Exclusive Authorized Number
-const INITIAL_AI_CAPITAL = 10000;          // 💰 ₹10,000 Starting AI Budget
-const MAX_PER_TRADE_BUDGET = 5000;         // 🛡️ Max ₹5,000 per stock (Smart Diversification)
-
-const STOCK_WATCHLIST = {
-    "BEL.NS": "Bharat Electronics",
-    "ICICIBANK.NS": "ICICI Bank",
-    "TCS.NS": "TCS Tata Consultancy Services",
-    "INFY.NS": "Infosys"
-};
-
-const FNO_WATCHLIST = {
-    "^NSEI": { name: "NIFTY 50 (Weekly)", tvSym: "NSE:NIFTY", step: 50, lotSize: 75, slPts: 40, t1Pts: 80, t2Pts: 130, basePremPct: 0.0075 },
-    "^NSEBANK": { name: "BANK NIFTY (Monthly)", tvSym: "NSE:BANKNIFTY", step: 100, lotSize: 30, slPts: 100, t1Pts: 200, t2Pts: 320, basePremPct: 0.0122 }
-};
-const alertedCloudOpportunities = new Set();
-
-const AiAgentWalletSchema = new mongoose.Schema({
-    adminPhone: { type: String, unique: true, default: STOCK_TARGET_PHONE },
-    initialCapital: { type: Number, default: INITIAL_AI_CAPITAL },
-    availableCash: { type: Number, default: INITIAL_AI_CAPITAL },
-    realizedPnL: { type: Number, default: 0 },
-    totalTrades: { type: Number, default: 0 },
-    winningTrades: { type: Number, default: 0 },
-    openPositions: [{
-        symbol: String,
-        name: String,
-        qty: Number,
-        entryPrice: Number,
-        investedAmount: Number,
-        stopLoss: Number,
-        target1: Number,
-        target2: Number,
-        trailingActivated: { type: Boolean, default: false },
-        patternAtEntry: String,
-        chartUrl: String,
-        entryTime: { type: String, default: () => new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) }
-    }],
-    closedHistory: [{
-        symbol: String,
-        name: String,
-        qty: Number,
-        entryPrice: Number,
-        exitPrice: Number,
-        pnl: Number,
-        exitReason: String,
-        closedAt: String
-    }]
-}, { timestamps: true });
-
-const AiAgentWallet = mongoose.models.AiAgentWallet || mongoose.model('AiAgentWallet', AiAgentWalletSchema);
-
-async function getOrInitWallet() {
-    let wallet = await AiAgentWallet.findOne({ adminPhone: STOCK_TARGET_PHONE });
-    if (!wallet) {
-        wallet = await AiAgentWallet.create({
-            adminPhone: STOCK_TARGET_PHONE,
-            initialCapital: INITIAL_AI_CAPITAL,
-            availableCash: INITIAL_AI_CAPITAL,
-            realizedPnL: 0,
-            openPositions: [],
-            closedHistory: []
-        });
-    }
-    return wallet;
-}
-
-app.get('/api/ai-agent/wallet', async (req, res) => {
-    try {
-        const wallet = await getOrInitWallet();
-        res.json({ success: true, wallet });
-    } catch (e) {
-        res.status(500).json({ success: false });
-    }
-});
-
-app.post('/api/stock-alert', async (req, res) => {
-    try {
-        const { phone, message } = req.body;
-        if (!message) return res.status(400).json({ success: false });
-
-        const cleanReqPhone = (phone || "").replace(/\D/g, "").slice(-10);
-        if (cleanReqPhone && cleanReqPhone !== STOCK_TARGET_PHONE.slice(-10)) {
-            return res.status(403).json({ success: false, message: "Unauthorized Number!" });
-        }
-
-        await sendDirectWhatsApp(STOCK_TARGET_PHONE, message);
-        res.json({ success: true, message: "Stock & F&O report sent to authorized WhatsApp!" });
-    } catch (e) {
-        res.status(500).json({ success: false });
-    }
-});
-
-function calcEMA(arr, period) {
-    const k = 2 / (period + 1);
-    let ema = arr[0];
-    for (let i = 1; i < arr.length; i++) {
-        ema = arr[i] * k + ema * (1 - k);
-    }
-    return Number(ema.toFixed(2));
-}
-
-function calcRSI(arr, period = 14) {
-    if (arr.length <= period) return 50;
-    let gains = 0, losses = 0;
-    for (let i = arr.length - period; i < arr.length; i++) {
-        const diff = arr[i] - arr[i - 1];
-        if (diff >= 0) gains += diff;
-        else losses -= diff;
-    }
-    if (losses === 0) return 100;
-    const rs = (gains / period) / (losses / period);
-    return Number((100 - (100 / (1 + rs))).toFixed(2));
-}
-
-function detectCandlePattern(opens, highs, lows, closes, ema9, ema21, vwap) {
-    const i = closes.length - 1;
-    const o = opens[i], h = highs[i], l = lows[i], c = closes[i];
-    const po = opens[i - 1], ph = highs[i - 1], pl = lows[i - 1], pc = closes[i - 1];
-    const body = Math.abs(c - o);
-    const totalRange = Math.max(0.1, h - l);
-    const lowerWick = Math.min(o, c) - l;
-    const upperWick = h - Math.max(o, c);
-
-    const patterns = [];
-    if (c > o && pc < po && c > po && o <= pc) patterns.push("Bullish Engulfing");
-    else if (c > o && body >= totalRange * 0.75) patterns.push("Strong Bullish Marubozu");
-    else if (lowerWick >= body * 2 && upperWick <= body * 0.5) patterns.push("Bullish Hammer Bounce");
-    else if (c < o && pc > po && c < po && o >= pc) patterns.push("Bearish Engulfing");
-    else if (c < o && body >= totalRange * 0.75) patterns.push("Strong Bearish Marubozu");
-    else if (upperWick >= body * 2 && lowerWick <= body * 0.5) patterns.push("Shooting Star Rejection");
-
-    if (c > ph) patterns.push(`Prev 15m High (₹${ph.toFixed(1)}) Breakout`);
-    else if (c < pl) patterns.push(`Prev 15m Low (₹${pl.toFixed(1)}) Breakdown`);
-
-    if (c > vwap && c > ema9 && ema9 > ema21) patterns.push("Above VWAP + 9/21 EMA");
-    else if (c < vwap && c < ema9 && ema9 < ema21) patterns.push("Below VWAP + 9/21 EMA");
-
-    return patterns.length > 0 ? patterns.join(" + ") : "15m Range Consolidation";
-}
-
-async function fetchFnO15mAnalysis(symbol, meta) {
-    try {
-        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=15m&range=5d`;
-        const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
-        const json = await res.json();
-        const quote = json?.chart?.result?.[0]?.indicators?.quote?.[0];
-        if (!quote) return null;
-
-        const closes = [], highs = [], lows = [], opens = [];
-        for (let i = 0; i < (quote.close || []).length; i++) {
-            if (quote.close[i] !== null && quote.high[i] !== null && quote.low[i] !== null && quote.open[i] !== null) {
-                closes.push(quote.close[i]);
-                highs.push(quote.high[i]);
-                lows.push(quote.low[i]);
-                opens.push(quote.open[i]);
-            }
-        }
-        if (closes.length < 25) return null;
-
-        const spot = Number(closes[closes.length - 1].toFixed(2));
-        const currentOpen = Number(opens[opens.length - 1].toFixed(2));
-        const closedCandle = Number(closes[closes.length - 2].toFixed(2));
-        const prevHigh = Number(highs[highs.length - 2].toFixed(2));
-        const prevLow = Number(lows[lows.length - 2].toFixed(2));
-        const recentHigh = Math.max(...highs.slice(-6));
-
-        const ema9 = calcEMA(closes.slice(-25), 9);
-        const ema21 = calcEMA(closes.slice(-35), 21);
-        const rsi = calcRSI(closes, 14);
-        const prevRsi = calcRSI(closes.slice(0, -1), 14);
-        const atmStrike = Math.round(spot / meta.step) * meta.step;
-
-        const recentTypical = closes.slice(-15).map((c, idx) => (c + highs.slice(-15)[idx] + lows.slice(-15)[idx]) / 3);
-        const vwap = Number((recentTypical.reduce((a, b) => a + b, 0) / recentTypical.length).toFixed(2));
-
-        const patternRef = detectCandlePattern(opens, highs, lows, closes, ema9, ema21, vwap);
-        const chartUrl = `https://in.tradingview.com/chart/?symbol=${encodeURIComponent(meta.tvSym)}&interval=15`;
-
-        const estPremium = Math.round(spot * meta.basePremPct);
-        const slOptionPts = Math.round(meta.slPts * 0.5);
-        const t1OptionPts = Math.round(meta.t1Pts * 0.5);
-        const premSL = Math.max(10, estPremium - slOptionPts);
-        const premT1 = estPremium + t1OptionPts;
-        const premT2 = estPremium + Math.round(meta.t2Pts * 0.5);
-
-        const capital1Lot = estPremium * meta.lotSize;
-        const maxRisk1Lot = slOptionPts * meta.lotSize;
-        const reward1Lot = t1OptionPts * meta.lotSize;
-
-        const isCandleGreen = spot >= currentOpen && spot >= closedCandle;
-        const isCandleRed = spot <= currentOpen && spot <= closedCandle;
-        const isFallingFromTop = (recentHigh - spot) > (meta.slPts * 0.8);
-
-        let signal = "NO TRADE (SIDEWAYS - ABHI PAISA MAT LAGAYEIN)";
-        let optionPick = "WAIT";
-        let sl = 0, t1 = 0, t2 = 0, isJackpot = false, conviction = "3/10";
-
-        if (rsi > 68) {
-            signal = `OVERBOUGHT TRAP (RSI ${rsi}) - TOP PAR BUY MAT KAREIN`;
-        } else if (rsi < 32) {
-            signal = `OVERSOLD TRAP (RSI ${rsi}) - BOTTOM PAR PUT MAT LEIN`;
-        } else if (spot > ema9 && isFallingFromTop) {
-            signal = `PULLBACK WARNING (Top ₹${recentHigh.toFixed(0)} se gir raha hai - Reversal ka wait karein)`;
-        } 
-        else if (spot > vwap && spot > ema9 && ema9 > ema21 && isCandleGreen && rsi >= prevRsi && rsi >= 55 && rsi <= 68) {
-            signal = "BUY CALL (CE) - FRESH BREAKOUT";
-            optionPick = `${atmStrike} CE`;
-            sl = Number((spot - meta.slPts).toFixed(2));
-            t1 = Number((spot + meta.t1Pts).toFixed(2));
-            t2 = Number((spot + meta.t2Pts).toFixed(2));
-            conviction = spot > prevHigh ? "9/10 🔥" : "8/10 ✅";
-            if (spot > prevHigh && rsi >= 58 && rsi <= 66) isJackpot = true;
-        } 
-        else if (spot < vwap && spot < ema9 && ema9 < ema21 && isCandleRed && rsi <= prevRsi && rsi >= 32 && rsi <= 45) {
-            signal = "BUY PUT (PE) - FRESH BREAKDOWN";
-            optionPick = `${atmStrike} PE`;
-            sl = Number((spot + meta.slPts).toFixed(2));
-            t1 = Number((spot - meta.t1Pts).toFixed(2));
-            t2 = Number((spot - meta.t2Pts).toFixed(2));
-            conviction = spot < prevLow ? "9/10 🔥" : "8/10 ✅";
-            if (spot < prevLow && rsi <= 42 && rsi >= 34) isJackpot = true;
-        }
-
-        return {
-            symbol, name: meta.name, spot, vwap, ema9, ema21, rsi,
-            signal, optionPick, sl, t1, t2, isJackpot, conviction,
-            lotSize: meta.lotSize, estPremium, premSL, premT1, premT2,
-            slOptionPts, t1OptionPts, capital1Lot, maxRisk1Lot, reward1Lot,
-            patternRef, chartUrl, prevHigh, prevLow
-        };
-    } catch (e) {
-        return null;
-    }
-}
-
-async function fetchYahooStockData(symbol) {
-    try {
-        const url1d = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=5d`;
-        const url15m = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=15m&range=5d`;
-        const [res1d, res15m] = await Promise.all([
-            fetch(url1d, { headers: { "User-Agent": "Mozilla/5.0" } }),
-            fetch(url15m, { headers: { "User-Agent": "Mozilla/5.0" } })
-        ]);
-        const json1d = await res1d.json();
-        const json15m = await res15m.json();
-
-        const r1d = json1d?.chart?.result?.[0]?.indicators?.quote?.[0];
-        if (!r1d) return null;
-
-        const closes = (r1d.close || []).filter(v => v !== null);
-        const highs = (r1d.high || []).filter(v => v !== null);
-        if (closes.length < 2) return null;
-
-        const price = Number(closes[closes.length - 1].toFixed(2));
-        const prevClose = Number(closes[closes.length - 2].toFixed(2));
-        const morningHigh = Number(highs[highs.length - 1].toFixed(2));
-        const changePct = Number((((price - prevClose) / prevClose) * 100).toFixed(2));
-
-        const q15 = json15m?.chart?.result?.[0]?.indicators?.quote?.[0];
-        const closes15m = (q15?.close || []).filter(v => v !== null);
-        const opens15m = (q15?.open || []).filter(v => v !== null);
-        const highs15m = (q15?.high || []).filter(v => v !== null);
-        const lows15m = (q15?.low || []).filter(v => v !== null);
-        const vols15m = (q15?.volume || []).filter(v => v !== null && v > 0);
-
-        const rsi15m = closes15m.length > 15 ? calcRSI(closes15m, 14) : 50;
-        const ema9_15m = closes15m.length > 15 ? calcEMA(closes15m.slice(-25), 9) : price;
-        const ema21_15m = closes15m.length > 25 ? calcEMA(closes15m.slice(-35), 21) : price;
-
-        let volSurge = false;
-        if (vols15m.length >= 10) {
-            const latestVol = vols15m[vols15m.length - 1];
-            const avgVol = vols15m.slice(-11, -1).reduce((a, b) => a + b, 0) / 10;
-            volSurge = latestVol >= (avgVol * 1.25);
-        }
-
-        const isHighAccuracyBuy = (changePct >= 0.5 && changePct <= 3.5 && rsi15m >= 54 && rsi15m <= 67 && price > ema9_15m && ema9_15m >= ema21_15m);
-        const cleanSym = symbol.replace(".NS", "");
-        const chartUrl = `https://in.tradingview.com/chart/?symbol=NSE:${cleanSym}&interval=15`;
-        const patternRef = closes15m.length > 5
-            ? detectCandlePattern(opens15m, highs15m, lows15m, closes15m, ema9_15m, ema21_15m, ema9_15m)
-            : `15m EMA Alignment (RSI ${rsi15m})`;
-
-        return { price, prevClose, changePct, morningHigh, rsi15m, ema9_15m, volSurge, isHighAccuracyBuy, patternRef, chartUrl };
-    } catch (e) {
-        return null;
-    }
-}
-
-async function fetchGoogleStockNews(companyName) {
-    try {
-        const q = encodeURIComponent(`${companyName} stock news India`);
-        const url = `https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`;
-        const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
-        const xml = await res.text();
-        const matches = [...xml.matchAll(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?<\/title>/g)];
-        const headlines = matches.slice(0, 3).map(m => m[1]);
-        return headlines.length ? headlines : ["No major news today."];
-    } catch (e) {
-        return ["No major news today."];
-    }
-}
-
-async function runAutonomousPortfolioManager(stocksList) {
-    const wallet = await getOrInitWallet();
-    const agentActions = [];
-    const nowTime = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-
-    const remainingPositions = [];
-    for (const pos of wallet.openPositions) {
-        const liveStock = stocksList.find(s => s.symbol === pos.symbol);
-        const livePrice = liveStock ? liveStock.price : pos.entryPrice;
-        const currentPnL = Number(((livePrice - pos.entryPrice) * pos.qty).toFixed(2));
-        const movePct = Number((((livePrice - pos.entryPrice) / pos.entryPrice) * 100).toFixed(2));
-
-        if (livePrice >= pos.target1) {
-            const saleProceeds = Number((livePrice * pos.qty).toFixed(2));
-            wallet.availableCash = Number((wallet.availableCash + saleProceeds).toFixed(2));
-            wallet.realizedPnL = Number((wallet.realizedPnL + currentPnL).toFixed(2));
-            wallet.totalTrades += 1;
-            wallet.winningTrades += 1;
-            wallet.closedHistory.push({
-                symbol: pos.symbol, name: pos.name, qty: pos.qty,
-                entryPrice: pos.entryPrice, exitPrice: livePrice,
-                pnl: currentPnL, exitReason: "TARGET HIT 🎯 (+6%)", closedAt: nowTime
-            });
-            agentActions.push(
-                `🎯 *AI AGENT PROFIT BOOKED: ${pos.name}*\n` +
-                `✅ *Action:* Auto-Sold ${pos.qty} Shares @ ₹${livePrice} (Entry: ₹${pos.entryPrice})\n` +
-                `💰 *Net Profit:* *+₹${currentPnL}* (+${movePct}%)\n` +
-                `🏦 *Updated Wallet Cash:* ₹${wallet.availableCash.toLocaleString('en-IN')}`
-            );
-        }
-        else if (livePrice <= pos.stopLoss) {
-            const saleProceeds = Number((livePrice * pos.qty).toFixed(2));
-            wallet.availableCash = Number((wallet.availableCash + saleProceeds).toFixed(2));
-            wallet.realizedPnL = Number((wallet.realizedPnL + currentPnL).toFixed(2));
-            wallet.totalTrades += 1;
-            if (currentPnL >= 0) wallet.winningTrades += 1;
-            const reason = pos.trailingActivated ? "TRAILING SL HIT 🛡️ (Capital Protected)" : "STOP-LOSS HIT 🛑 (-3%)";
-            wallet.closedHistory.push({
-                symbol: pos.symbol, name: pos.name, qty: pos.qty,
-                entryPrice: pos.entryPrice, exitPrice: livePrice,
-                pnl: currentPnL, exitReason: reason, closedAt: nowTime
-            });
-            agentActions.push(
-                `🛑 *AI AGENT AUTO-EXIT: ${pos.name}*\n` +
-                `⚡ *Reason:* ${reason}\n` +
-                `📤 *Sold:* ${pos.qty} Shares @ ₹${livePrice} (P&L: ₹${currentPnL})\n` +
-                `🏦 *Updated Wallet Cash:* ₹${wallet.availableCash.toLocaleString('en-IN')}`
-            );
-        }
-        else {
-            if (!pos.trailingActivated && movePct >= 3.0) {
-                pos.stopLoss = pos.entryPrice;
-                pos.trailingActivated = true;
-                agentActions.push(
-                    `🛡️ *AI AGENT TRAILING SL ACTIVATED: ${pos.name}*\n` +
-                    `📈 Stock +${movePct}% upar hai (₹${livePrice}). Stop-Loss utha kar Buy Price (*₹${pos.entryPrice}*) par lock kar diya gaya hai—ab is trade mein 0% loss risk hai!`
-                );
-            }
-            remainingPositions.push(pos);
-        }
-    }
-    wallet.openPositions = remainingPositions;
-
-    const negWords = ["fall", "drop", "loss", "crash", "down", "weak", "slump", "fraud", "penalty", "sell"];
-    for (const item of stocksList) {
-        const alreadyHolding = wallet.openPositions.some(p => p.symbol === item.symbol);
-        const hasBadNews = negWords.some(w => item.news.join(" ").toLowerCase().includes(w));
-
-        if (!alreadyHolding && item.isHighAccuracyBuy && !hasBadNews && wallet.availableCash >= item.price) {
-            const allocatableCash = Math.min(wallet.availableCash, MAX_PER_TRADE_BUDGET);
-            const qtyToBuy = Math.floor(allocatableCash / item.price);
-
-            if (qtyToBuy >= 1) {
-                const investedAmt = Number((qtyToBuy * item.price).toFixed(2));
-                const slPrice = Number((item.price * 0.97).toFixed(2));
-                const t1Price = Number((item.price * 1.06).toFixed(2));
-                const t2Price = Number((item.price * 1.10).toFixed(2));
-
-                wallet.availableCash = Number((wallet.availableCash - investedAmt).toFixed(2));
-                wallet.openPositions.push({
-                    symbol: item.symbol,
-                    name: item.name,
-                    qty: qtyToBuy,
-                    entryPrice: item.price,
-                    investedAmount: investedAmt,
-                    stopLoss: slPrice,
-                    target1: t1Price,
-                    target2: t2Price,
-                    trailingActivated: false,
-                    patternAtEntry: item.patternRef,
-                    chartUrl: item.chartUrl,
-                    entryTime: nowTime
-                });
-
-                agentActions.push(
-                    `🤖 *AI AGENT NEW AUTO-INVESTMENT: ${item.name}*\n` +
-                    `📐 *Matched Pattern:* ${item.patternRef}\n` +
-                    `🛒 *Bought:* *${qtyToBuy} Shares* @ ₹${item.price}\n` +
-                    `💼 *Invested Amount:* *₹${investedAmt.toLocaleString('en-IN')}*\n` +
-                    `🛑 *Auto Stop-Loss (-3%):* ₹${slPrice} | 🎯 *Auto Target (+6%):* ₹${t1Price}\n` +
-                    `🏦 *Remaining Wallet Cash:* ₹${wallet.availableCash.toLocaleString('en-IN')}\n` +
-                    `🔗 *Verify Chart:* ${item.chartUrl}`
-                );
-            }
-        }
-    }
-
-    wallet.markModified('openPositions');
-    wallet.markModified('closedHistory');
-    await wallet.save();
-
-    return { wallet, agentActions };
-}
-
-async function sendWalletStatusToWhatsApp() {
-    const wallet = await getOrInitWallet();
-    let totalInvested = 0;
-    let unrealizedPnL = 0;
-    const posLines = [];
-
-    for (const pos of wallet.openPositions) {
-        const liveData = await fetchYahooStockData(pos.symbol);
-        const livePrice = liveData ? liveData.price : pos.entryPrice;
-        const pnl = Number(((livePrice - pos.entryPrice) * pos.qty).toFixed(2));
-        const pnlPct = Number((((livePrice - pos.entryPrice) / pos.entryPrice) * 100).toFixed(2));
-        totalInvested += pos.investedAmount;
-        unrealizedPnL += pnl;
-
-        posLines.push(
-            `• *${pos.name}* (${pos.qty} Qty)\n` +
-            `  Buy: ₹${pos.entryPrice} | Live: ₹${livePrice} | P&L: *${pnl >= 0 ? '+' : ''}₹${pnl} (${pnlPct}%)*\n` +
-            `  SL: ₹${pos.stopLoss} | Target: ₹${pos.target1}\n` +
-            `  🔗 ${pos.chartUrl}`
-        );
-    }
-
-    const totalPortfolioValue = Number((wallet.availableCash + totalInvested + unrealizedPnL).toFixed(2));
-    const msg = [
-        `🤖 *AI AGENT ₹10,000 PORTFOLIO DASHBOARD*`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `💼 *Starting Budget:* ₹${wallet.initialCapital.toLocaleString('en-IN')}`,
-        `🏦 *Available Cash:* *₹${wallet.availableCash.toLocaleString('en-IN')}*`,
-        `📊 *Invested in Market:* ₹${totalInvested.toFixed(2)}`,
-        `📈 *Live Open P&L:* *${unrealizedPnL >= 0 ? '+' : ''}₹${unrealizedPnL.toFixed(2)}*`,
-        `💰 *Realized Profit/Loss:* *${wallet.realizedPnL >= 0 ? '+' : ''}₹${wallet.realizedPnL.toFixed(2)}*`,
-        `🏆 *Total Net Worth:* *₹${totalPortfolioValue.toLocaleString('en-IN')}*`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `📂 *ACTIVE OPEN POSITIONS (${wallet.openPositions.length}):*`,
-        posLines.length > 0 ? posLines.join("\n\n") : "_Abhi koi open trade nahi hai. AI Agent high-accuracy breakout ka wait kar raha hai._",
-        `\n💡 _Commands: 'fno' (1.5s F&O Radar) | 'stock' (Full Scan) | 'reset wallet' (Reset ₹10k)_`
-    ].join("\n");
-
-    await sendDirectWhatsApp(STOCK_TARGET_PHONE, msg);
-}
-
-async function sendFastFnORadar() {
-    const [nifty, bnf] = await Promise.all([
-        fetchFnO15mAnalysis("^NSEI", FNO_WATCHLIST["^NSEI"]),
-        fetchFnO15mAnalysis("^NSEBANK", FNO_WATCHLIST["^NSEBANK"])
-    ]);
-
-    const lines = [`⚡ *INSTANT F&O 15M CHART RADAR (1.5s)*`];
-    for (const f of [nifty, bnf].filter(Boolean)) {
-        lines.push(`\n📈 *${f.name}* (Spot: ₹${f.spot} | RSI: ${f.rsi} | VWAP: ₹${f.vwap})`);
-        lines.push(`📐 *Chart Pattern:* ${f.patternRef}`);
-        lines.push(`📊 *15m Levels:* Resistance: ₹${f.prevHigh} | Support: ₹${f.prevLow}`);
-        if (f.optionPick !== "WAIT") {
-            lines.push(`🔥 *Signal:* *${f.signal}* (${f.conviction})`);
-            lines.push(`👉 *Option Chain:* *${f.name} ${f.optionPick}* (1 Lot = ${f.lotSize} Qty)`);
-            lines.push(`💵 *Est. Premium:* ~₹${f.estPremium} (1 Lot Capital: ~₹${f.capital1Lot.toLocaleString('en-IN')})`);
-            lines.push(`🎯 *Action Rule:* Broker app mein is strike ke Live Price se *-${f.slOptionPts} pts SL* aur *+${f.t1OptionPts} pts Target* lagayein!`);
-            lines.push(`📍 _(Spot SL: ₹${f.sl} | Spot T1: ₹${f.t1})_`);
-        } else {
-            lines.push(`⏳ *Status:* ${f.signal}`);
-        }
-        lines.push(`🔗 *Live 15m Chart:* ${f.chartUrl}`);
-        lines.push(`----------------------------`);
-    }
-    await sendDirectWhatsApp(STOCK_TARGET_PHONE, lines.join("\n"));
-}
-
-async function sendScheduledStockNotification(onlyOpportunityMode = false) {
-    try {
-        const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-        const fnoList = [];
-        const stocksList = [];
-        const liveOpportunities = [];
-
-        for (const [symbol, meta] of Object.entries(FNO_WATCHLIST)) {
-            const fno = await fetchFnO15mAnalysis(symbol, meta);
-            if (fno) {
-                fnoList.push(fno);
-                const oppId = `${todayKey}_${symbol}_${fno.optionPick}`;
-                if (fno.isJackpot && !alertedCloudOpportunities.has(oppId)) {
-                    alertedCloudOpportunities.add(oppId);
-                    liveOpportunities.push(
-                        `🔥 *F&O JACKPOT BREAKOUT: ${fno.name}*\n` +
-                        `⭐ *Accuracy Score:* ${fno.conviction}\n` +
-                        `📐 *Pattern Match:* ${fno.patternRef}\n` +
-                        `👉 *Kya Kharidein (Option Chain):* *${fno.name} ${fno.optionPick}*\n` +
-                        `📦 *1 Lot Quantity:* ${fno.lotSize} Shares\n` +
-                        `💵 *Est. Option Premium:* ~₹${fno.estPremium} (1 Lot Capital: ~₹${fno.capital1Lot.toLocaleString('en-IN')})\n` +
-                        `🎯 *SL/Target Rule:* Live Option Price se *-${fno.slOptionPts} pts SL* (Max Risk: ₹${fno.maxRisk1Lot}) aur *+${fno.t1OptionPts} pts Target* (+₹${fno.reward1Lot} Profit) lagayein!\n` +
-                        `📍 _(Index Spot Level: Entry ₹${fno.spot} | SL ₹${fno.sl} | T1 ₹${fno.t1})_\n` +
-                        `🔗 *Live 15m Chart:* ${fno.chartUrl}`
-                    );
-                }
-            }
-        }
-
-        for (const [symbol, name] of Object.entries(STOCK_WATCHLIST)) {
-            const data = await fetchYahooStockData(symbol);
-            const news = await fetchGoogleStockNews(name);
-            if (data) {
-                stocksList.push({ symbol, name, ...data, news });
-            }
-        }
-
-        const { wallet, agentActions } = await runAutonomousPortfolioManager(stocksList);
-        if (agentActions.length > 0) {
-            liveOpportunities.push(...agentActions);
-        }
-
-        if (onlyOpportunityMode) {
-            if (liveOpportunities.length > 0) {
-                const oppMsg = `🚨 *AI AGENT & HIGH-ACCURACY TRADE ALERT* 🚨\n\n` + liveOpportunities.join("\n\n━━━━━━━━━━━━━━━━━━\n\n");
-                await sendDirectWhatsApp(STOCK_TARGET_PHONE, oppMsg);
-            }
-            return;
-        }
-
-        if (!stocksList.length && !fnoList.length) return;
-
-        const lines = [
-            "📊 *PRO F&O & ₹10,000 AI AGENT TRADING GUIDE*",
-            `💼 *AI Wallet Cash:* ₹${wallet.availableCash.toLocaleString('en-IN')} | *Open Trades:* ${wallet.openPositions.length} | *Realized P&L:* ₹${wallet.realizedPnL}\n`,
-            "⚡ *1. F&O INTRADAY OPTION CHAIN GUIDE*"
-        ];
-
-        for (const f of fnoList) {
-            lines.push(`\n📈 *${f.name}* (Spot: ₹${f.spot} | RSI: ${f.rsi} | VWAP: ₹${f.vwap})`);
-            lines.push(`📐 *Chart Pattern:* ${f.patternRef}`);
-            if (f.optionPick !== "WAIT") {
-                lines.push(`🟢 *Signal:* *${f.signal}* (Score: ${f.conviction})`);
-                lines.push(`👉 *Option Chain Mein Search Karein:* *${f.name} ${f.optionPick}*`);
-                lines.push(`📦 *Lot Size:* 1 Lot = ${f.lotSize} Qty | *Est. Premium:* ~₹${f.estPremium}`);
-                lines.push(`💰 *Kul Paisa Lagega (1 Lot):* *~₹${f.capital1Lot.toLocaleString('en-IN')}*`);
-                lines.push(`🎯 *SL/Target Rule:* Live Option Price se *-${f.slOptionPts} pts SL* (Risk: ₹${f.maxRisk1Lot}) | *+${f.t1OptionPts} pts Target* (Profit: +₹${f.reward1Lot})`);
-                lines.push(`📍 _(Chart Spot SL: ₹${f.sl} | Spot T1: ₹${f.t1})_`);
-            } else {
-                lines.push(`⏳ *Action:* *${f.signal}*`);
-            }
-            lines.push(`🔗 *Live 15m Chart:* ${f.chartUrl}`);
-            lines.push("----------------------------");
-        }
-
-        lines.push("\n🏢 *2. AI AGENT SWING STOCKS (₹10,000 FUND)*");
-        for (const item of stocksList) {
-            const inPortfolio = wallet.openPositions.find(p => p.symbol === item.symbol);
-            lines.push(`\n🏢 *${item.name}* — ₹${item.price} (${item.changePct}% | RSI: ${item.rsi15m})`);
-            lines.push(`📐 *Chart Setup:* ${item.patternRef}`);
-            if (inPortfolio) {
-                const livePnl = ((item.price - inPortfolio.entryPrice) * inPortfolio.qty).toFixed(2);
-                lines.push(`🤖 *AI AGENT HOLDING:* ${inPortfolio.qty} Shares @ ₹${inPortfolio.entryPrice} (Live P&L: ₹${livePnl})`);
-                lines.push(`🛑 *Auto SL:* ₹${inPortfolio.stopLoss} | 🎯 *Auto Target:* ₹${inPortfolio.target1}`);
-            } else if (item.isHighAccuracyBuy) {
-                const qty5k = Math.max(1, Math.floor(MAX_PER_TRADE_BUDGET / item.price));
-                lines.push(`✅ *Signal: HIGH-ACCURACY BUY (${qty5k} Shares for ₹5,000)*`);
-                lines.push(`🛑 *SL (-3%):* ₹${(item.price * 0.97).toFixed(2)} | 🚀 *Target (+6%):* ₹${(item.price * 1.06).toFixed(2)}`);
-            } else {
-                const reason = item.rsi15m > 67 ? `Overbought RSI (${item.rsi15m}) - Top par mat lein` : "Waiting for 15m EMA+RSI Breakout";
-                lines.push(`⏳ *NO ENTRY (WAIT)* — _(${reason})_`);
-            }
-            lines.push(`🔗 *Live Chart:* ${item.chartUrl}`);
-        }
-
-        lines.push(`\n💡 _WhatsApp Commands: *'wallet'* (₹10k AI Fund) | *'fno'* (1.5s F&O Radar) | *'reset wallet'*_`);
-        await sendDirectWhatsApp(STOCK_TARGET_PHONE, lines.join("\n"));
-        console.log(`✅ [Pro Stock & AI Agent Bot] Detailed guide sent to ${STOCK_TARGET_PHONE}!`);
-    } catch (err) {
-        console.error("Scheduled Stock Bot Error:", err.message);
-    }
-}
-
-// ⏰ 1. Fixed Daily Full Reports: 9:30 AM, 11:30 AM, 1:30 PM, 3:00 PM (Mon-Fri)
-cron.schedule('30 9,11,13 * * 1-5', () => sendScheduledStockNotification(false), { timezone: "Asia/Kolkata" });
-cron.schedule('0 15 * * 1-5', () => sendScheduledStockNotification(false), { timezone: "Asia/Kolkata" });
-
-// 🚨 2. Live Opportunity Radar + AI Agent SL/Target Monitor: Har 15 Minute mein (Skips 9:15 AM Opening Trap)
-cron.schedule('*/15 9-15 * * 1-5', () => {
-    const nowIST = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
-    if (nowIST.getHours() === 9 && nowIST.getMinutes() === 15) return;
-    sendScheduledStockNotification(true);
-}, { timezone: "Asia/Kolkata" });
-
-// ⚡ 3. 24x7 Render Keep-Alive Self-Ping (Every 10 Minutes so Website Never Sleeps)
+// ⚡ 24x7 Render Keep-Alive Self-Ping (Every 10 Minutes so Website Never Sleeps)
 cron.schedule('*/10 * * * *', () => {
     fetch('https://bhopal-real-estate.onrender.com/robots.txt').catch(() => {});
 });

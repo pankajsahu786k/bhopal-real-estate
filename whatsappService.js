@@ -2,7 +2,8 @@ const {
     default: makeWASocket, 
     DisconnectReason, 
     initAuthCreds, 
-    BufferJSON 
+    BufferJSON,
+    fetchLatestBaileysVersion
 } = require('@whiskeysockets/baileys');
 const mongoose = require('mongoose');
 const pino = require('pino');
@@ -13,14 +14,25 @@ const { handlePersonalBot } = require('./personalBot');
 
 let sock = null;
 let currentQrData = null; 
+let isWhatsAppConnected = false;
+let isConnecting = false;
 
-const ADMIN_STOCK_PHONE = "919399115595"; // 🔒 Exclusive Admin Number for Stock, F&O & ₹10k AI Agent
+const ADMIN_TARGET_PHONE = "919399115595"; // 🔒 Exclusive Admin Number for Festival Broadcasts
 
 const whatsappAuthSchema = new mongoose.Schema({
     _id: String,
     data: String
 }, { collection: 'whatsapp_baileys_auth' });
 const WhatsAppAuth = mongoose.models.WhatsAppAuth || mongoose.model('WhatsAppAuth', whatsappAuthSchema);
+
+async function clearMongoAuthState() {
+    try {
+        await WhatsAppAuth.deleteMany({});
+        console.log('🧹 Purana WhatsApp MongoDB session clear kar diya gaya!');
+    } catch (err) {
+        console.error('Clear Auth Error:', err.message);
+    }
+}
 
 async function useMongoDBAuthState() {
     const writeData = async (id, data) => {
@@ -64,18 +76,35 @@ async function useMongoDBAuthState() {
     };
 }
 
-async function connectToWhatsApp() {
+async function connectToWhatsApp(forceReset = false) {
+    if (isConnecting && !forceReset) return;
+    isConnecting = true;
+
     try {
         if (mongoose.connection.readyState !== 1) {
             await new Promise(resolve => mongoose.connection.once('connected', resolve));
         }
 
+        if (forceReset) {
+            isWhatsAppConnected = false;
+            currentQrData = null;
+            if (sock) {
+                try { sock.end(); } catch (e) {}
+                sock = null;
+            }
+            await clearMongoAuthState();
+        }
+
         const { state, saveCreds } = await useMongoDBAuthState();
+        const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: [2, 3000, 1015901307] }));
 
         sock = makeWASocket({
+            version,
             auth: state,
             logger: pino({ level: 'silent' }),
-            printQRInTerminal: false
+            printQRInTerminal: false,
+            browser: ['Bhopal Properties', 'Chrome', '120.0.0'],
+            syncFullHistory: false
         });
 
         sock.ev.on('creds.update', saveCreds);
@@ -119,24 +148,17 @@ async function connectToWhatsApp() {
                     upperText.includes('TASK 1 DONE')
                 );
 
-                // 📈 Check if it's an Admin Stock / Wallet / Festival Wish Command
-                const exactAdminCommands = [
-                    'stock', 'fno', 'f&o', 'f and o', 'best deal', 'nifty', 'banknifty',
-                    'market', 'report', 'market report', 'stock report',
-                    'wallet', 'portfolio', 'agent', 'fund', 'balance', 'reset wallet'
-                ];
-                const isExactStockCmd = exactAdminCommands.includes(messageText) || messageText.startsWith('wish ');
+                // 🪔 Check if it's an Admin Festival Wish Command
+                const isFestivalWishCmd = messageText.startsWith('wish ');
 
-                if (msg.key.fromMe && !isExactStockCmd && !isTelecallerCmd) return;
+                if (msg.key.fromMe && !isFestivalWishCmd && !isTelecallerCmd) return;
 
                 console.log(`📩 Message Mila: "${rawText}" from ${senderPhone}`);
 
                 const cleanSenderNumber = senderPhone.replace(/[^0-9]/g, '');
                 const PORT = process.env.PORT || 3000;
 
-                // =========================================================================
-                // 🎧 1. CUSTOMER CARE TELECALLER WHATSAPP COMMAND BRIDGE (100% @lid SAFE)
-                // =========================================================================
+                // 1. CUSTOMER CARE TELECALLER WHATSAPP COMMAND BRIDGE
                 if (isTelecallerCmd) {
                     console.log(`🎧 [Telecaller Router] Forwarding command "${rawText}" to Support Queue...`);
                     await fetch(`http://127.0.0.1:${PORT}/api/support/whatsapp-command`, {
@@ -145,36 +167,27 @@ async function connectToWhatsApp() {
                         body: JSON.stringify({ 
                             senderPhone: cleanSenderNumber || senderPhone, 
                             messageText: rawText,
-                            isTrustedBridge: true // ✅ Bypasses @lid mismatch so DONE always works!
+                            isTrustedBridge: true
                         })
                     }).catch(err => console.error("Telecaller Bridge Error:", err.message));
-                    return; // 🛑 Stop here so Property Bot doesn't reply!
+                    return;
                 }
 
-                // =========================================================================
-                // ⚡ 2. INSTANT 1.5s ADMIN F&O, STOCK, WALLET & FESTIVAL WISH BRIDGE
-                // =========================================================================
-                const isStockOrAgentQuery = isExactStockCmd || exactAdminCommands.some(
-                    k => messageText === k || (messageText.length <= 25 && messageText.includes(k))
-                );
+                // 2. ADMIN FESTIVAL WISH BROADCAST BRIDGE
                 const isFromAdmin = cleanSenderNumber.includes('9399115595') || msg.key.fromMe || senderPhone.includes('@lid');
-
-                if (isStockOrAgentQuery && isFromAdmin) {
-                    console.log(`📈 [AI Stock/Admin Router] Triggering Instant Command "${rawText}" for Admin...`);
+                if (isFestivalWishCmd && isFromAdmin) {
                     await fetch(`http://127.0.0.1:${PORT}/api/whatsapp/incoming-bot`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            senderPhone: ADMIN_STOCK_PHONE,
+                            senderPhone: ADMIN_TARGET_PHONE,
                             messageText: rawText
                         })
-                    }).catch(err => console.error("Stock Bot Local Trigger Error:", err.message));
+                    }).catch(() => {});
                     return;
                 }
 
-                // =========================================================================
-                // 🔗 3. TENANT INSTANT PAYMENT LINK RESEND ("1" or "LINK")
-                // =========================================================================
+                // 3. TENANT INSTANT PAYMENT LINK RESEND ("1" or "LINK")
                 if (messageText === '1' || messageText === 'link' || messageText.includes('payment link') || messageText.includes('link bhej')) {
                     await fetch(`http://127.0.0.1:${PORT}/api/whatsapp/incoming-bot`, {
                         method: 'POST',
@@ -187,9 +200,7 @@ async function connectToWhatsApp() {
                     return;
                 }
 
-                // =========================================================================
-                // 🎯 4. ROUTER: VIP PERSONAL BOT VS PROPERTY BOT
-                // =========================================================================
+                // 4. ROUTER: VIP PERSONAL BOT VS PROPERTY BOT
                 const vipSpecialNumbers = [
                     '9575611622', 
                     '101155103338740', 
@@ -216,19 +227,44 @@ async function connectToWhatsApp() {
 
         sock.ev.on('connection.update', async (update) => {
             const { connection, lastDisconnect, qr } = update;
-            if (qr) currentQrData = await QRCode.toDataURL(qr);
+
+            if (qr) {
+                isWhatsAppConnected = false;
+                currentQrData = await QRCode.toDataURL(qr);
+                console.log('📱 Naya WhatsApp QR Code generate ho gaya hai! /qr par scan karein.');
+            }
+
             if (connection === 'close') {
-                setTimeout(() => connectToWhatsApp(), 3000);
+                isWhatsAppConnected = false;
+                isConnecting = false;
+                const statusCode = lastDisconnect?.error?.output?.statusCode;
+                console.log(`⚠️ WhatsApp Connection Closed (Code: ${statusCode})`);
+
+                if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+                    console.log('🚪 WhatsApp Logged Out! Purana session delete karke naya QR bana rahe hain...');
+                    await clearMongoAuthState();
+                    setTimeout(() => connectToWhatsApp(), 2000);
+                } else {
+                    setTimeout(() => connectToWhatsApp(), 3000);
+                }
             } else if (connection === 'open') {
+                isWhatsAppConnected = true;
+                isConnecting = false;
                 currentQrData = null;
-                console.log('✅ WhatsApp Connected with Modular Dual-Bot + ₹10k AI Stock Agent System!');
+                console.log('✅ WhatsApp Connected Successfully!');
             }
         });
-    } catch (err) {}
+    } catch (err) {
+        isConnecting = false;
+        console.error('WhatsApp Connect Error:', err.message);
+    }
 }
 
 async function sendDirectWhatsApp(phone, text) {
-    if (!sock) return false;
+    if (!sock || !isWhatsAppConnected) {
+        console.log('⚠️ Message skip: WhatsApp abhi connected nahi hai.');
+        return false;
+    }
     try {
         let jid = phone.toString();
         if (!jid.includes('@')) {
@@ -238,8 +274,13 @@ async function sendDirectWhatsApp(phone, text) {
         }
         await sock.sendMessage(jid, { text: text });
         return true;
-    } catch (err) { return false; }
+    } catch (err) { 
+        console.error('Send WA Error:', err.message);
+        return false; 
+    }
 }
 
 function getLatestQr() { return currentQrData; }
-module.exports = { connectToWhatsApp, sendDirectWhatsApp, getLatestQr };
+function getWhatsAppStatus() { return { isConnected: isWhatsAppConnected, hasQr: Boolean(currentQrData) }; }
+
+module.exports = { connectToWhatsApp, sendDirectWhatsApp, getLatestQr, getWhatsAppStatus };
