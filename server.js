@@ -28,6 +28,7 @@ const { connectToWhatsApp, sendDirectWhatsApp, getLatestQr, getWhatsAppStatus } 
 
 // 🛡️ Helper: Safe Regex Escaper (Prevents Regex Crash & NoSQL Injection)
 const escapeRegExp = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ==========================================
 // 🛡️ SECURITY MIDDLEWARES
@@ -86,7 +87,7 @@ const userSchema = new mongoose.Schema({
     password: { type: String, required: true }, 
     role: { type: String, default: 'user' }
 });
-const User = mongoose.model('User', userSchema);
+const User = mongoose.models.User || mongoose.model('User', userSchema);
 
 const pendingUserSchema = new mongoose.Schema({
     name: String, 
@@ -96,7 +97,7 @@ const pendingUserSchema = new mongoose.Schema({
     otp: String,
     createdAt: { type: Date, expires: '10m', default: Date.now } 
 });
-const PendingUser = mongoose.model('PendingUser', pendingUserSchema);
+const PendingUser = mongoose.models.PendingUser || mongoose.model('PendingUser', pendingUserSchema);
 
 const propertySchema = new mongoose.Schema({
     title: String, purpose: String, location: String, price: Number, desc: String,
@@ -109,21 +110,20 @@ const propertySchema = new mongoose.Schema({
     latitude: { type: Number },
     longitude: { type: Number }
 }, { timestamps: true });
-const Property = mongoose.model('Property', propertySchema);
+const Property = mongoose.models.Property || mongoose.model('Property', propertySchema);
 
-// 🌟 BROKER PROFILE SCHEMA (With DOB, Completion Guard & Welcome Sent Flag)
 const brokerProfileSchema = new mongoose.Schema({
     brokerEmail: { type: String, unique: true, required: true },
     phone: String, 
     photo: String, 
     dealingAreas: [String],
-    dob: { type: String, default: '' }, // 🎂 Broker DOB (YYYY-MM-DD)
+    dob: { type: String, default: '' },
     latitude: { type: Number },
     longitude: { type: Number },
     isProfileComplete: { type: Boolean, default: false },
     welcomeSent: { type: Boolean, default: false }
 }, { timestamps: true });
-const BrokerProfile = mongoose.model('BrokerProfile', brokerProfileSchema);
+const BrokerProfile = mongoose.models.BrokerProfile || mongoose.model('BrokerProfile', brokerProfileSchema);
 
 const verificationSchema = new mongoose.Schema({
     userEmail: String,      
@@ -146,7 +146,7 @@ const verificationSchema = new mongoose.Schema({
     status: { type: String, default: 'Pending' }, 
     transactionId: { type: String, default: '' }
 }, { timestamps: true });
-const Verification = mongoose.model('Verification', verificationSchema);
+const Verification = mongoose.models.Verification || mongoose.model('Verification', verificationSchema);
 
 const rentAgreementSchema = new mongoose.Schema({
     userEmail: { type: String, required: true },
@@ -162,19 +162,19 @@ const rentAgreementSchema = new mongoose.Schema({
     startDate: String,
     status: { type: String, default: 'Complete' }
 }, { timestamps: true });
-const RentAgreement = mongoose.model('RentAgreement', rentAgreementSchema);
+const RentAgreement = mongoose.models.RentAgreement || mongoose.model('RentAgreement', rentAgreementSchema);
 
 const serviceAnalyticsSchema = new mongoose.Schema({
     serviceName: { type: String, unique: true },
     clicks: { type: Number, default: 0 }
 });
-const ServiceAnalytics = mongoose.model('ServiceAnalytics', serviceAnalyticsSchema);
+const ServiceAnalytics = mongoose.models.ServiceAnalytics || mongoose.model('ServiceAnalytics', serviceAnalyticsSchema);
 
 const configSchema = new mongoose.Schema({
     key: { type: String, unique: true },
     value: Boolean
 });
-const Config = mongoose.model('Config', configSchema);
+const Config = mongoose.models.Config || mongoose.model('Config', configSchema);
 
 const universalReceiptSchema = new mongoose.Schema({
     userEmail: { type: String, required: true },
@@ -183,17 +183,14 @@ const universalReceiptSchema = new mongoose.Schema({
     amountPaid: { type: Number, required: true },
     paymentStatus: { type: String, default: 'Paid' }
 }, { timestamps: true });
-const UniversalReceipt = mongoose.model('UniversalReceipt', universalReceiptSchema);
+const UniversalReceipt = mongoose.models.UniversalReceipt || mongoose.model('UniversalReceipt', universalReceiptSchema);
 
-// =========================================================================
-// 🏠 TENANT LEDGER SCHEMA (WITH PAID AMOUNT, BALANCE & WHATSAPP FLAGS)
-// =========================================================================
 const TenantLedgerSchema = new mongoose.Schema({
     ownerEmail: { type: String, required: true },
     roomOrFlatNo: { type: String, required: true },
     tenantName: String,
     tenantFatherName: String,
-    tenantDOB: { type: String, default: '' }, // 🎂 Birthday Wishes Integration
+    tenantDOB: { type: String, default: '' },
     mobileNo: String,
     joiningDate: String, 
     unitRate: Number,      
@@ -201,6 +198,7 @@ const TenantLedgerSchema = new mongoose.Schema({
     aadharNumber: String, 
     jobStatus: String, 
     tenantEmail: String, 
+    tenantPassword: String,
     currentMeterReading: { type: Number, default: 0 }, 
     activeOrderId: { type: String, default: null },
     activePaymentLink: { type: String, default: null },
@@ -230,13 +228,21 @@ const TenantLedgerSchema = new mongoose.Schema({
 
 const TenantLedger = mongoose.models.TenantLedger || mongoose.model('TenantLedger', TenantLedgerSchema);
 
+function getEntryDue(entry) {
+    if (!entry) return 0;
+    if (entry.balance !== undefined && entry.balance !== null) {
+        return Math.max(0, Number(entry.balance) || 0);
+    }
+    return Math.max(0, (Number(entry.total) || 0) - (Number(entry.paidAmount) || 0));
+}
+
 // =========================================================================
 // 💳 CORE ENGINE: SMART ASYNC LINK GENERATOR
 // =========================================================================
 async function getOrGeneratePaymentLink(tenant) {
     const currentTime = new Date();
     const latestEntry = (tenant.monthlyEntries || []).filter(e => Number(e.total) > 0).pop();
-    const dueAmount = latestEntry ? (Number(latestEntry.balance !== undefined ? latestEntry.balance : latestEntry.total) || 0) : 0;
+    const dueAmount = getEntryDue(latestEntry);
 
     if (tenant.activePaymentLink && tenant.linkExpiryTime && new Date(tenant.linkExpiryTime) > currentTime) {
         if (!customPaymentDB[tenant.activeOrderId]) {
@@ -331,7 +337,7 @@ async function requireCompleteProfile(req, res, next) {
 }
 
 // =========================================================================
-// 🚀 MASTER API ROUTE: UPSERT ENGINE + AUTOMATIC WHATSAPP BILL & RECEIPT (100% BUG-FREE)
+// 🚀 MASTER API ROUTE: UPSERT ENGINE + AUTOMATIC WHATSAPP BILL & RECEIPT
 // =========================================================================
 app.post('/api/owner/upsert-tenant-ledger', async (req, res) => {
     try {
@@ -363,16 +369,16 @@ app.post('/api/owner/upsert-tenant-ledger', async (req, res) => {
             return res.json({ success: true, message: "🚪 रूम खाली कर दिया गया और हिस्ट्री में सेव हो गया!" });
         }
 
-        // Preserve billNotified & paidNotified flags so duplicate WhatsApp messages aren't sent
+        // Preserve billNotified & paidNotified flags only if already sent
         if (Array.isArray(monthlyEntries) && existingRecord && Array.isArray(existingRecord.monthlyEntries)) {
             for (let i = 0; i < monthlyEntries.length; i++) {
                 const oldEntry = existingRecord.monthlyEntries[i];
                 if (oldEntry) {
-                    if (Number(oldEntry.total) === Number(monthlyEntries[i].total)) {
-                        monthlyEntries[i].billNotified = Boolean(oldEntry.billNotified);
+                    if (Number(oldEntry.total) === Number(monthlyEntries[i].total) && oldEntry.billNotified) {
+                        monthlyEntries[i].billNotified = true;
                     }
-                    if (Number(oldEntry.paidAmount) === Number(monthlyEntries[i].paidAmount)) {
-                        monthlyEntries[i].paidNotified = Boolean(oldEntry.paidNotified);
+                    if (Number(oldEntry.paidAmount) === Number(monthlyEntries[i].paidAmount) && oldEntry.paidNotified) {
+                        monthlyEntries[i].paidNotified = true;
                     }
                 }
             }
@@ -398,31 +404,51 @@ app.post('/api/owner/upsert-tenant-ledger', async (req, res) => {
         }
 
         // 📲 SEND WHATSAPP BILL & PAYMENT RECEIPT IF NEW ENTRY ADDED
+        let waNote = "";
         if (savedTenant && savedTenant.monthlyEntries && savedTenant.monthlyEntries.length > 0) {
             let flagsUpdated = false;
+            let sentOk = 0;
+            let sentFail = 0;
 
             for (let i = 0; i < savedTenant.monthlyEntries.length; i++) {
                 const entry = savedTenant.monthlyEntries[i];
                 const passbookUrl = `https://bhopal-real-estate.onrender.com/passbook.html?id=${savedTenant._id}`;
+                const calcBal = getEntryDue(entry);
 
                 if (Number(entry.total) > 0 && !entry.billNotified && savedTenant.mobileNo) {
                     const paymentLink = await getOrGeneratePaymentLink(savedTenant);
-                    const prevBal = i > 0 ? (Number(savedTenant.monthlyEntries[i - 1].balance) || 0) : 0;
+                    const prevBal = i > 0 ? getEntryDue(savedTenant.monthlyEntries[i - 1]) : 0;
                     
-                    const billMsg = `📊 *मासिक किराया एवं बिल हिसाब (Bhopal Properties)*\n\nनमस्ते *${savedTenant.tenantName}* जी (रूम/फ्लैट: *${roomOrFlatNo}*),\nआपका *${entry.monthDate}* का लेजर बिल अपडेट हो गया है:\n\n🏠 मासिक किराया: ₹${entry.rent || 0}\n⚡ बिजली बिल: ₹${entry.billAmount || 0} (Reading: ${entry.electricityUnit || 0})\n💧 पानी बिल: ₹${entry.waterBill || 0}\n🔄 पिछला बकाया: ₹${prevBal}\n----------------------\n💰 *कुल देय राशि (Total): ₹${entry.total}*\n💵 जमा राशि (Paid): ₹${entry.paidAmount || 0}\n⚖️ *शेष बकाया (Balance): ₹${entry.balance || 0}*\n\n🔗 *ऑनलाइन भुगतान करें (24 घंटे मान्य):*\n${paymentLink}\n\nकृपया समय पर पेमेंट कर अपना डिजिटल खाता क्लियर रखें। 🙏\n🌐 Passbook: ${passbookUrl}`;
+                    const billMsg = `📊 *मासिक किराया एवं बिल हिसाब (Bhopal Properties)*\n\nनमस्ते *${savedTenant.tenantName}* जी (रूम/फ्लैट: *${roomOrFlatNo}*),\nआपका *${entry.monthDate}* का लेजर बिल अपडेट हो गया है:\n\n🏠 मासिक किराया: ₹${entry.rent || 0}\n⚡ बिजली बिल: ₹${entry.billAmount || 0} (Reading: ${entry.electricityUnit || 0})\n💧 पानी बिल: ₹${entry.waterBill || 0}\n🔄 पिछला बकाया: ₹${prevBal}\n----------------------\n💰 *कुल देय राशि (Total): ₹${entry.total}*\n💵 जमा राशि (Paid): ₹${entry.paidAmount || 0}\n⚖️ *शेष बकाया (Balance): ₹${calcBal}*\n\n🔗 *ऑनलाइन भुगतान करें (24 घंटे मान्य):*\n${paymentLink}\n\nकृपया समय पर पेमेंट कर अपना डिजिटल खाता क्लियर रखें। 🙏\n🌐 Passbook: ${passbookUrl}`;
 
-                    sendDirectWhatsApp(savedTenant.mobileNo, billMsg).catch(e => console.error(e));
-                    savedTenant.monthlyEntries[i].billNotified = true;
-                    flagsUpdated = true;
+                    const isSent = await sendDirectWhatsApp(savedTenant.mobileNo, billMsg).catch(e => {
+                        console.error(e);
+                        return false;
+                    });
+                    if (isSent) {
+                        savedTenant.monthlyEntries[i].billNotified = true;
+                        flagsUpdated = true;
+                        sentOk++;
+                    } else {
+                        sentFail++;
+                    }
                 }
 
                 const newPaid = Number(entry.paidAmount) || 0;
                 if (newPaid > 0 && !entry.paidNotified && savedTenant.mobileNo) {
-                    const receiptMsg = `✅ *पेमेंट प्राप्त रसीद (Payment Received)*\n\nनमस्ते *${savedTenant.tenantName}* जी (${roomOrFlatNo}),\n*${entry.monthDate}* के कुल बिल (₹${entry.total}) में से आपकी *₹${newPaid}* की राशि प्राप्त हो गई है।\n\n⚖️ *शेष बकाया (Balance): ₹${entry.balance || 0}*\n(यदि कोई शेष राशि है, तो वह अगले माह के बिल में जुड़कर आएगी)\n\nधन्यवाद! 🙏\n🌐 Passbook: ${passbookUrl}`;
+                    const receiptMsg = `✅ *पेमेंट प्राप्त रसीद (Payment Received)*\n\nनमस्ते *${savedTenant.tenantName}* जी (${roomOrFlatNo}),\n*${entry.monthDate}* के कुल बिल (₹${entry.total}) में से आपकी *₹${newPaid}* की राशि प्राप्त हो गई है।\n\n⚖️ *शेष बकाया (Balance): ₹${calcBal}*\n(यदि कोई शेष राशि है, तो वह अगले माह के बिल में जुड़कर आएगी)\n\nधन्यवाद! 🙏\n🌐 Passbook: ${passbookUrl}`;
 
-                    sendDirectWhatsApp(savedTenant.mobileNo, receiptMsg).catch(e => console.error(e));
-                    savedTenant.monthlyEntries[i].paidNotified = true;
-                    flagsUpdated = true;
+                    const isPaidSent = await sendDirectWhatsApp(savedTenant.mobileNo, receiptMsg).catch(e => {
+                        console.error(e);
+                        return false;
+                    });
+                    if (isPaidSent) {
+                        savedTenant.monthlyEntries[i].paidNotified = true;
+                        flagsUpdated = true;
+                        sentOk++;
+                    } else {
+                        sentFail++;
+                    }
                 }
             }
 
@@ -430,9 +456,12 @@ app.post('/api/owner/upsert-tenant-ledger', async (req, res) => {
                 savedTenant.markModified('monthlyEntries');
                 await savedTenant.save();
             }
+
+            if (sentOk > 0) waNote = " और WhatsApp पर पेमेंट लिंक भेज दिया गया!";
+            else if (sentFail > 0) waNote = " (WhatsApp send nahi ho paya, /qr?key=bhopal786 par connection check karein)";
         }
 
-        res.json({ success: true, message: "✅ डेटा सफलतापूर्वक सेव हो गया और WhatsApp पर पेमेंट लिंक भेज दिया गया!" });
+        res.json({ success: true, message: "✅ डेटा सफलतापूर्वक सेव हो गया" + waNote });
     } catch (error) {
         console.error("Database Save Error:", error);
         res.status(500).json({ success: false, message: 'Server Side Processing Interrupted.' });
@@ -442,8 +471,6 @@ app.post('/api/owner/upsert-tenant-ledger', async (req, res) => {
 // =========================================================================
 // 🧠 SMART BRAIN ENGINE: 9 AM | 12 PM | 8 PM BOT SYSTEM (OWNER + TENANT)
 // =========================================================================
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 async function sendAutomationWhatsApp(phone, message) {
     try {
         let cleanPhone = phone.replace(/\D/g, '');
@@ -560,7 +587,7 @@ async function markTenantLedgerPaid(tenantId, paidAmt, txnRef) {
 
     for (let i = tenant.monthlyEntries.length - 1; i >= 0; i--) {
         const entry = tenant.monthlyEntries[i];
-        const currentBalance = Number(entry.balance !== undefined ? entry.balance : entry.total) || 0;
+        const currentBalance = getEntryDue(entry);
 
         if (Number(entry.total) > 0 && currentBalance > 0) {
             finalAddedAmt = Number(paidAmt) || currentBalance;
@@ -632,24 +659,30 @@ async function markTenantLedgerPaid(tenantId, paidAmt, txnRef) {
 app.get('/pay/:orderId', async (req, res) => {
     const orderId = req.params.orderId;
     let order = customPaymentDB[orderId];
+    const tenant = await TenantLedger.findOne({ activeOrderId: orderId, status: 'Active' });
 
-    if (!order) {
-        const tenant = await TenantLedger.findOne({ activeOrderId: orderId, status: 'Active' });
-        if (tenant) {
-            const latestEntry = (tenant.monthlyEntries || []).filter(e => Number(e.total) > 0).pop();
-            const dueAmt = latestEntry ? (Number(latestEntry.balance) || Number(latestEntry.total) || 0) : 0;
-            order = {
-                orderId: orderId,
-                tenantId: tenant._id,
-                tenantName: tenant.tenantName,
-                roomNo: tenant.roomOrFlatNo,
-                amount: dueAmt,
-                status: (latestEntry && Number(latestEntry.balance) === 0 && Number(latestEntry.paidAmount) > 0) ? 'PAID' : 'PENDING',
-                validUpto: tenant.linkExpiryTime || new Date(Date.now() + 86400000),
-                transactionRef: 'ONLINE_UPI'
-            };
-            customPaymentDB[orderId] = order;
-        }
+    if (tenant) {
+        const latestEntry = (tenant.monthlyEntries || []).filter(e => Number(e.total) > 0).pop();
+        const totalBill = latestEntry ? (Number(latestEntry.total) || 0) : 0;
+        const paidSoFar = latestEntry ? (Number(latestEntry.paidAmount) || 0) : 0;
+        const dueAmt = getEntryDue(latestEntry);
+        const isSettled = Boolean(latestEntry && totalBill > 0 && dueAmt <= 0 && paidSoFar > 0);
+
+        order = {
+            orderId: orderId,
+            tenantId: tenant._id,
+            tenantName: tenant.tenantName,
+            roomNo: tenant.roomOrFlatNo,
+            monthDate: latestEntry ? latestEntry.monthDate : '',
+            totalBill: totalBill,
+            paidAmount: paidSoFar,
+            balance: dueAmt,
+            amount: isSettled ? paidSoFar : dueAmt,
+            status: isSettled ? 'PAID' : (order && order.status === 'PAID' ? 'PAID' : 'PENDING'),
+            validUpto: tenant.linkExpiryTime || new Date(Date.now() + 86400000),
+            transactionRef: (order && order.transactionRef) || 'LEDGER_VERIFIED'
+        };
+        customPaymentDB[orderId] = order;
     }
 
     if (!order) {
@@ -660,7 +693,7 @@ app.get('/pay/:orderId', async (req, res) => {
         return res.send(`
         <!DOCTYPE html><html lang="hi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Payment Receipt - ${order.orderId}</title>
-        <style>body{font-family:sans-serif;background:#f0fdf4;display:flex;justify-content:center;align-items:center;min-height:95vh;margin:0;padding:15px;} .rec-box{background:white;padding:25px;border-radius:14px;max-width:380px;width:100%;box-shadow:0 10px 25px rgba(0,0,0,0.08);border-top:6px solid #16a34a;text-align:center;} table{width:100%;text-align:left;border-collapse:collapse;margin:15px 0;font-size:14px;} td{padding:8px 0;border-bottom:1px dashed #cbd5e1;} .btn{display:inline-block;width:100%;padding:12px;background:#1e1b4b;color:white;text-decoration:none;border:none;border-radius:8px;font-weight:bold;cursor:pointer;margin-top:10px;}</style></head>
+        <style>body{font-family:sans-serif;background:#f0fdf4;display:flex;justify-content:center;align-items:center;min-height:95vh;margin:0;padding:15px;} .rec-box{background:white;padding:25px;border-radius:14px;max-width:390px;width:100%;box-shadow:0 10px 25px rgba(0,0,0,0.08);border-top:6px solid #16a34a;text-align:center;} table{width:100%;text-align:left;border-collapse:collapse;margin:15px 0;font-size:14px;} td{padding:8px 0;border-bottom:1px dashed #cbd5e1;} .btn{display:inline-block;width:100%;padding:12px;background:#1e1b4b;color:white;text-decoration:none;border:none;border-radius:8px;font-weight:bold;cursor:pointer;margin-top:10px;}</style></head>
         <body>
             <div class="rec-box">
                 <div style="font-size:48px;">🎉</div>
@@ -668,7 +701,10 @@ app.get('/pay/:orderId', async (req, res) => {
                 <p style="font-size:12px;color:#64748b;margin:0;">Bhopal Properties Official Digital Receipt</p>
                 <table>
                     <tr><td><b>Order ID:</b></td><td>${order.orderId}</td></tr>
+                    ${order.tenantName ? `<tr><td><b>Tenant / Room:</b></td><td>${order.tenantName} (${order.roomNo || ''})</td></tr>` : ''}
+                    ${order.monthDate ? `<tr><td><b>Billing Month:</b></td><td>${order.monthDate}</td></tr>` : ''}
                     <tr><td><b>Amount Paid:</b></td><td style="color:#16a34a;font-weight:bold;font-size:16px;">₹${order.amount}</td></tr>
+                    <tr><td><b>Remaining Due:</b></td><td>₹${order.balance || 0}</td></tr>
                     <tr><td><b>UTR / Ref No:</b></td><td><b>${order.transactionRef || 'VERIFIED'}</b></td></tr>
                     <tr><td><b>Status:</b></td><td style="color:#16a34a;font-weight:bold;">✔ PAID & LEDGER UPDATED</td></tr>
                 </table>
@@ -728,8 +764,18 @@ app.get('/pay/:orderId', async (req, res) => {
     `);
 });
 
-app.get('/api/custom-gateway/status/:orderId', (req, res) => {
-    const order = customPaymentDB[req.params.orderId];
+app.get('/api/custom-gateway/status/:orderId', async (req, res) => {
+    const orderId = req.params.orderId;
+    let order = customPaymentDB[orderId];
+    if (!order || order.status !== 'PAID') {
+        const tenant = await TenantLedger.findOne({ activeOrderId: orderId, status: 'Active' });
+        const latestEntry = tenant ? (tenant.monthlyEntries || []).filter(e => Number(e.total) > 0).pop() : null;
+        const dueAmt = getEntryDue(latestEntry);
+        if (latestEntry && Number(latestEntry.total) > 0 && dueAmt <= 0 && Number(latestEntry.paidAmount || 0) > 0) {
+            customPaymentDB[orderId] = { ...(order || { orderId, tenantId: tenant._id }), amount: Number(latestEntry.paidAmount), status: 'PAID' };
+            order = customPaymentDB[orderId];
+        }
+    }
     if (!order) return res.json({ status: 'NOT_FOUND' });
     res.json({ status: order.status });
 });
@@ -742,7 +788,8 @@ app.post('/api/custom-gateway/webhook', async (req, res) => {
         const tenant = await TenantLedger.findOne({ activeOrderId: orderId, status: 'Active' });
         if (tenant) {
             const latestEntry = (tenant.monthlyEntries || []).filter(e => Number(e.total) > 0).pop();
-            order = { orderId, tenantId: tenant._id, amount: latestEntry ? latestEntry.total : 0, status: 'PENDING' };
+            const dueAmt = getEntryDue(latestEntry);
+            order = { orderId, tenantId: tenant._id, amount: dueAmt || (latestEntry ? latestEntry.total : 0), status: 'PENDING' };
             customPaymentDB[orderId] = order;
         }
     }
@@ -1017,7 +1064,6 @@ app.post('/api/whatsapp/incoming-bot', async (req, res) => {
         const query = messageText.toLowerCase().trim();
         const cleanSender = senderPhone.replace(/\D/g, '').slice(-10);
 
-        // 🪔 ADMIN INSTANT FESTIVAL BROADCAST COMMAND (e.g., "wish Dhanteras")
         if (query.startsWith('wish ') && cleanSender === ADMIN_TARGET_PHONE.slice(-10)) {
             const festName = messageText.trim().slice(5).trim();
             await sendDirectWhatsApp(ADMIN_TARGET_PHONE, `🪔 *${festName}* ki shubhkamnayein sabhi Brokers aur Tenants ko bheji ja rahi hain...`);
@@ -1025,7 +1071,6 @@ app.post('/api/whatsapp/incoming-bot', async (req, res) => {
             return res.json({ success: true });
         }
 
-        // 🔗 AUTO-RESEND PAYMENT LINK WHEN TENANT REPLIES "1" OR "LINK"
         if ((query === '1' || query === 'link' || query.includes('payment link') || query.includes('link bhej')) && cleanSender.length === 10) {
             const tenant = await TenantLedger.findOne({ mobileNo: { $regex: cleanSender }, status: 'Active' });
             if (tenant) {
@@ -1095,10 +1140,8 @@ app.get('/api/public/tenant-ledger/:id', async (req, res) => {
     }
 });
 
-// 🔒 ADMIN SECRET KEY FOR WHATSAPP QR ACCESS
 const QR_ADMIN_KEY = process.env.QR_ADMIN_KEY || "bhopal786";
 
-// 📱 QR CODE DISPLAY ROUTE (SECURED WITH SECRET KEY)
 app.get('/qr', (req, res) => {
     const userKey = req.query.key;
     if (userKey !== QR_ADMIN_KEY) {
@@ -1159,9 +1202,6 @@ app.get('/qr-reset', async (req, res) => {
     setTimeout(() => res.redirect(`/qr?key=${encodeURIComponent(userKey)}`), 2500);
 });
 
-// =========================================================================
-// 🚀 GOOGLE SEO TEHALKA: AUTO-DYNAMIC SITEMAP & ROBOTS.TXT
-// =========================================================================
 app.get('/robots.txt', (req, res) => {
     res.type('text/plain');
     res.send(`User-agent: *\nAllow: /\nSitemap: https://bhopal-real-estate.onrender.com/sitemap.xml`);
@@ -1201,9 +1241,6 @@ app.get('/sitemap.xml', async (req, res) => {
     }
 });
 
-// =========================================================================
-// 📱 MACRODROID PHONEPE / BANK SMS WEBHOOK (SUPPORTS BOTH DECIMAL & LEDGER)
-// =========================================================================
 app.post('/api/webhook', async (req, res) => {
     try {
         const smsText = req.body.smsText || req.query.smsText || ""; 
@@ -1235,7 +1272,7 @@ app.post('/api/webhook', async (req, res) => {
                 const activeTenants = await TenantLedger.find({ status: 'Active' });
                 for (const tenant of activeTenants) {
                     const latestEntry = (tenant.monthlyEntries || []).filter(e => Number(e.total) > 0).pop();
-                    const dueBal = latestEntry ? (Number(latestEntry.balance !== undefined ? latestEntry.balance : latestEntry.total) || 0) : 0;
+                    const dueBal = getEntryDue(latestEntry);
 
                     if (latestEntry && dueBal === numericAmount && Number(latestEntry.paidAmount || 0) === 0) {
                         await markTenantLedgerPaid(tenant._id, numericAmount, extractedUtr);
@@ -1283,9 +1320,6 @@ app.get('/api/user/my-verifications', async (req, res) => {
     } catch (error) { res.status(500).json({ success: false, error: error.message }); }
 });
 
-// =========================================================================
-// 🧾 SAVE RECEIPT ON SERVER + SEND INSTANT WHATSAPP RECEIPT (2-IN-1)
-// =========================================================================
 app.post('/api/save-receipt', async (req, res) => {
     try {
         const { userEmail, serviceName, transactionId, amountPaid, paymentStatus, phone } = req.body;
@@ -1572,7 +1606,6 @@ function getDistanceInKm(lat1, lon1, lat2, lon2) {
     return R * c; 
 }
 
-// 🏢 HOMEPAGE & BROKER PROPERTIES FETCH (Crash-Proof & Sorted Newest First)
 app.get('/api/get-properties', async (req, res) => {
     try {
         const brokerEmail = req.query.email;
@@ -1640,7 +1673,6 @@ app.get('/api/get-profile', async (req, res) => {
     }
 });
 
-// 🌟 UPGRADED: PROFILE UPDATE ROUTE (Exact Number Targeting + Re-send on Phone Change)
 app.post('/api/update-profile', upload.single('profilePhoto'), async (req, res) => {
     try {
         const { brokerEmail, phone, latitude, longitude, dob } = req.body;
@@ -1752,9 +1784,6 @@ app.post('/api/update-profile', upload.single('profilePhoto'), async (req, res) 
     }
 });
 
-// =========================================================================
-// 🔐 WHATSAPP OTP SIGNUP & VERIFICATION ROUTES (OPTIONAL EMAIL SUPPORTED)
-// =========================================================================
 app.post('/api/signup', async (req, res) => {
     try {
         const { name, email, phone, password } = req.body;
@@ -1846,9 +1875,6 @@ app.post('/api/verify-otp', async (req, res) => {
     }
 });
 
-// =========================================================================
-// 🔑 SMART FORGOT PASSWORD / FIND USER ID VIA WHATSAPP OTP (UNIVERSAL LOOKUP)
-// =========================================================================
 app.post('/api/forgot-password', async (req, res) => {
     try {
         const { identifier } = req.body;
@@ -2003,7 +2029,6 @@ app.post('/api/reset-password', async (req, res) => {
     }
 });
 
-// 📲 DIRECT ANDROID APK FORCE-DOWNLOAD ROUTE (FOR QR SCAN & WEBSITE BUTTON)
 app.get('/download-app', (req, res) => {
     const path = require('path');
     const apkPath = path.join(__dirname, 'bhopal-real-estate.apk');
@@ -2015,7 +2040,6 @@ app.get('/download-app', (req, res) => {
     });
 });
 
-// 🌟 UPGRADED: LOGIN ROUTE (SUPPORTS EMAIL + 10-DIGIT MOBILE NUMBER)
 app.post('/api/login', async (req, res) => {
     try {
         const { email, password } = req.body;
@@ -2085,7 +2109,6 @@ app.post('/api/login', async (req, res) => {
     }
 });
 
-// 🌐 GOOGLE REDIRECT CALLBACK (FIXED TOKEN VERIFICATION)
 app.post('/api/google-redirect', async (req, res) => {
     try {
         const credential = req.body && (req.body.credential || req.body.id_token);
@@ -2101,13 +2124,11 @@ app.post('/api/google-redirect', async (req, res) => {
             return res.redirect('/login.html?error=' + encodeURIComponent('Google account verify nahi ho paya!'));
         }
 
-        // Agar aud aaya hai toh client ID match check karein (case-insensitive)
         if (payload.aud && payload.aud.toString().trim().toLowerCase() !== GOOGLE_CLIENT_ID.toLowerCase()) {
             console.error("Audience mismatch:", payload.aud, "Expected:", GOOGLE_CLIENT_ID);
             return res.redirect('/login.html?error=' + encodeURIComponent('Client ID mismatch! Kripya sahi Client ID check karein.'));
         }
 
-        // Email verified check (agar field maujood hai)
         if (payload.email_verified === 'false' || payload.email_verified === false) {
             return res.redirect('/login.html?error=' + encodeURIComponent('Gmail account verified nahi hai!'));
         }
@@ -2160,6 +2181,7 @@ app.post('/api/google-redirect', async (req, res) => {
         return res.redirect('/login.html?error=' + encodeURIComponent('Google Login Server Error!'));
     }
 });
+
 app.get('/api/admin/all-data', async (req, res) => {
     try {
         const users = await User.find({});
@@ -2335,7 +2357,6 @@ app.get('/api/admin/get-payments', async (req, res) => {
     }
 });
 
-// 🔒 GUARDED: Broker must complete profile before adding property draft
 app.post('/api/submit-property-draft', upload.array('propertyImages', 3), requireCompleteProfile, async (req, res) => {   
     try {
         const imageUrls = req.files ? req.files.map(f => f.path || f.url) : [];
@@ -2356,7 +2377,6 @@ app.post('/api/submit-property-draft', upload.array('propertyImages', 3), requir
     }
 });
 
-// 🧪 MANUAL TEST TRIGGER ROUTE
 app.get('/api/test-reminders', async (req, res) => {
     const slot = req.query.slot || 'morning_9am';
     console.log(`Manual trigger initiated for slot: ${slot}`);
@@ -2444,7 +2464,7 @@ function getUniquePaymentAmount(baseAmount, userId) {
 // =========================================================================
 // 🎧 MODULE: CUSTOMER CARE & SEQUENTIAL TELECALLER ENGINE (WEB + WHATSAPP)
 // =========================================================================
-const TELECALLER_WHATSAPP = "919993352339"; // 📱 Customer Care Official Fallback Number
+const TELECALLER_WHATSAPP = "919993352339";
 
 const SupportTaskSchema = new mongoose.Schema({
     taskType: { 
@@ -2734,7 +2754,6 @@ app.post('/api/support/complete-task', async (req, res) => {
     }
 });
 
-// 💬 API 3: WhatsApp Bot Command Receiver for Telecaller (Supports @lid & Instant Next Task)
 app.post('/api/support/whatsapp-command', async (req, res) => {
     try {
         const { senderPhone, messageText, isTrustedBridge } = req.body;
@@ -2851,9 +2870,6 @@ app.post('/api/support/whatsapp-command', async (req, res) => {
     } catch (e) { res.status(500).json({ success: false }); }
 });
 
-// =========================================================================
-// 📸 OWNER METER PHOTO UPLOAD & TENANT DELEGATION ("Tenant se mang lo")
-// =========================================================================
 app.post('/api/support/upload-meter-photo/:tenantId', upload.single('meterPhoto'), async (req, res) => {
     try {
         const tenant = await TenantLedger.findById(req.params.tenantId);
@@ -2931,7 +2947,6 @@ app.post('/api/support/ask-tenant-meter/:tenantId', async (req, res) => {
     }
 });
 
-// ⚡ 24x7 Render Keep-Alive Self-Ping (Every 10 Minutes so Website Never Sleeps)
 cron.schedule('*/10 * * * *', () => {
     fetch('https://bhopal-real-estate.onrender.com/robots.txt').catch(() => {});
 });
